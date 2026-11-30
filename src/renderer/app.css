@@ -309,3 +309,7 @@ body.shape-mode .side-panel { background: var(--bg); }
 .ctl-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ctl-btn span { white-space: nowrap; color: var(--dim, #c8ccd2); }
 .ctl-volume { margin-left: 10px; }
+
+/* Scrolling lists: rows keep their natural height however many there are. (List rows clip
+   their text, so as flex items they could otherwise be squashed to slivers in long lists.) */
+.list > *, .cat-list > *, .panel-list > *, .episode-list > *, .dialog > *, .update-notes > *, .form > * { flex-shrink: 0; }

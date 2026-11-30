@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.1.11
+- Fixed: with a lot of Movies or Series categories, the category list on the left squashed its rows so the names overlapped and couldn't be read. The same fix applies to the channel list in the player and other long lists
+
 ## 1.1.10
 - Fixed: on Windows, clicks and mouse movement over the picture never reached WiseTV at all (your log showed none arriving). An invisible layer over the picture now catches them, so clicking the picture shows the controls again (click again to hide them), moving the mouse brings them up, and the guide preview's buttons appear when you point at it
 
