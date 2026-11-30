@@ -19,6 +19,7 @@ function create(videoWin, uiWin, onEvent) {
   win = new BrowserWindow({
     parent: videoWin,
     frame: false,
+    thickFrame: false,
     show: false,
     backgroundColor: '#000000',
     skipTaskbar: true,

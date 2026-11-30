@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.1.12
+- Fixed: in full screen, a thin strip of the picture showed down the right-hand edge beside the top and bottom bars (Windows kept WiseTV's controls layer a few pixels narrower than the screen)
+
 ## 1.1.11
 - Fixed: with a lot of Movies or Series categories, the category list on the left squashed its rows so the names overlapped and couldn't be read. The same fix applies to the channel list in the player and other long lists
 

@@ -50,6 +50,12 @@ function syncBounds() {
   if (!videoWin || !uiWin || videoWin.isDestroyed() || uiWin.isDestroyed()) return;
   const b = videoWin.getContentBounds();
   uiWin.setBounds(b);
+  const got = uiWin.getContentBounds();
+  const key = `${b.x},${b.y},${b.width},${b.height}`;
+  if ((got.x !== b.x || got.y !== b.y || got.width !== b.width || got.height !== b.height) && key !== syncBounds.warned) {
+    syncBounds.warned = key;
+    log.i(`interface window is ${JSON.stringify(got)} but should be ${JSON.stringify(b)}`);
+  }
   if (useCatcher) require('./catcher').update();
 }
 
@@ -97,6 +103,9 @@ function createWindows() {
   uiWin = new BrowserWindow({
     parent: videoWin,
     frame: false,
+    // No hidden Windows resize border: with one, Windows kept the interface window a few pixels
+    // narrower than the screen in full screen, so the picture showed down the right-hand edge.
+    thickFrame: false,
     transparent,
     backgroundColor: transparent ? '#00000000' : '#0D1015',
     skipTaskbar: true,
