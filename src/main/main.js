@@ -32,6 +32,7 @@ let tray = null;
 let quitting = false;
 let overlayMode = 'transparent';
 let useCatcher = false;
+let lastShape = null;
 let mpv = null;
 let shownTrayHint = false;
 
@@ -49,7 +50,7 @@ function send(name, payload) {
 function syncBounds() {
   if (!videoWin || !uiWin || videoWin.isDestroyed() || uiWin.isDestroyed()) return;
   const b = videoWin.getContentBounds();
-  uiWin.setBounds(b);
+  if (!uiWin.isFullScreen()) uiWin.setBounds(b);
   const got = uiWin.getContentBounds();
   const key = `${b.x},${b.y},${b.width},${b.height}`;
   if ((got.x !== b.x || got.y !== b.y || got.width !== b.width || got.height !== b.height) && key !== syncBounds.warned) {
@@ -113,7 +114,7 @@ function createWindows() {
     movable: false,
     minimizable: false,
     maximizable: false,
-    fullscreenable: false,
+    fullscreenable: process.platform === 'win32',
     hasShadow: false,
     show: false,
     icon: iconPath(),
@@ -135,6 +136,15 @@ function createWindows() {
   for (const ev of ['move', 'resize', 'maximize', 'unmaximize', 'restore', 'show']) videoWin.on(ev, syncBounds);
   for (const ev of ['enter-full-screen', 'leave-full-screen']) {
     videoWin.on(ev, () => {
+      // Keyboard focus lives in the interface window, so Windows judges full screen by it: unless it
+      // is full screen too, the taskbar pops up over the picture (e.g. after a click) and stays.
+      if (process.platform === 'win32' && uiWin && !uiWin.isDestroyed()) {
+        const fs = videoWin.isFullScreen();
+        if (uiWin.isFullScreen() !== fs) {
+          uiWin.setFullScreen(fs);
+          if (lastShape) setTimeout(() => { if (uiWin && !uiWin.isDestroyed()) uiWin.setShape(lastShape); }, 50);
+        }
+      }
       syncBounds();
       setTimeout(syncBounds, 150);
       send('fullscreen', videoWin.isFullScreen());
@@ -297,7 +307,7 @@ function registerIpc() {
         if (useCatcher) require('./catcher').place(arg);
         return true;
       case 'shape':
-        if (overlayMode === 'shape' && uiWin && Array.isArray(arg)) uiWin.setShape(arg);
+        if (overlayMode === 'shape' && uiWin && Array.isArray(arg)) { lastShape = arg; uiWin.setShape(arg); }
         return true;
       case 'openExternal':
         if (/^https?:\/\//i.test(String(arg))) shell.openExternal(String(arg));

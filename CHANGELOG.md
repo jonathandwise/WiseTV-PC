@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.1.13
+- Fixed: in full screen, moving the mouse or clicking could bring up the Windows taskbar over the picture, and it stayed until you left and re-entered full screen
+
 ## 1.1.12
 - Fixed: in full screen, a thin strip of the picture showed down the right-hand edge beside the top and bottom bars (Windows kept WiseTV's controls layer a few pixels narrower than the screen)
 
