@@ -166,6 +166,19 @@ export function CheckGlyph({ on }) {
 /** Icons for the menu rail and buttons (simple strokes, colour from the text). */
 export function Icon({ name, size = 22 }) {
   const p = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  // back10, fwd30, ...: a circular arrow with the number of seconds inside.
+  const skip = /^(back|fwd)(\d+)$/.exec(name);
+  if (skip) {
+    const back = skip[1] === 'back';
+    return (
+      <svg {...p} stroke-width="1.8">
+        {back
+          ? <><path d="M2.5 4.5v5h5" /><path d="M4.2 14.5a8.5 8.5 0 1 0 2-8.7L2.5 9.5" /></>
+          : <><path d="M21.5 4.5v5h-5" /><path d="M19.8 14.5a8.5 8.5 0 1 1-2-8.7l3.7 3.7" /></>}
+        <text x={back ? 12.7 : 11.3} y="16.1" text-anchor="middle" font-size="7" font-weight="700" fill="currentColor" stroke="none" font-family="inherit">{skip[2]}</text>
+      </svg>
+    );
+  }
   switch (name) {
     case 'guide': return <svg {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M9 10v9" /></svg>;
     case 'movies': return <svg {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M10 9l5 3-5 3z" fill="currentColor" /></svg>;

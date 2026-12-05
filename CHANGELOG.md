@@ -2,6 +2,11 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.2.0
+- Movies and episodes: new buttons to go back or forward 30 seconds and 10 seconds. Clicking a button several times quickly adds the jumps together
+- The play/pause button is now in the middle of the controls, bigger and between the skip buttons
+- Keyboard: Shift + ← / → jumps 30 seconds (← / → still jump 10)
+
 ## 1.1.13
 - Fixed: in full screen, moving the mouse or clicking could bring up the Windows taskbar over the picture, and it stayed until you left and re-entered full screen
 

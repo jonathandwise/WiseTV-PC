@@ -504,8 +504,8 @@ function VodPlayer({ item }) {
     if (commonKeys(e)) return true;
     const accel = 1 + Math.floor((e.repeat ? 4 : 0) / 4);
     switch (e.key) {
-      case 'ArrowLeft': seekBy(-10000 * accel); return true;
-      case 'ArrowRight': seekBy(10000 * accel); return true;
+      case 'ArrowLeft': seekBy((e.shiftKey ? -30000 : -10000) * accel); return true;
+      case 'ArrowRight': seekBy((e.shiftKey ? 30000 : 10000) * accel); return true;
       case ',': case 'MediaRewind': case 'j': case 'J': seekBy(-60000); return true;
       case '.': case 'MediaFastForward': case 'l': case 'L': seekBy(60000); return true;
       case 'Enter': case ' ': case 'MediaPlayPause': case 'k': case 'K':
@@ -568,17 +568,24 @@ function VodPlayer({ item }) {
               <div class="seek-fill" style={{ width: `${dur > 0 ? (shownPos / dur) * 100 : 0}%` }} />
               <div class="seek-knob" style={{ left: `${dur > 0 ? (shownPos / dur) * 100 : 0}%` }} />
             </div>
-            <div class="row center-v gap8">
-              <button class="icon-btn" title="Back 10 s (←)" onClick={() => seekBy(-10000)}><Icon name="rew" /></button>
-              <button class="icon-btn big" title="Play / pause (Space)" onClick={() => call('player.togglePause')}><Icon name={st.paused ? 'play' : 'pause'} /></button>
-              <button class="icon-btn" title="Forward 10 s (→)" onClick={() => seekBy(10000)}><Icon name="ff" /></button>
-              {st.hasNext ? <button class="icon-btn" title="Next episode (N)" onClick={() => call('player.playNext')}><Icon name="next" /></button> : null}
-              <span class="time">
-                {Fmt.clock(shownPos)}
-                {pendingSeek ? `   (${pendingSeek > 0 ? '+' : '−'}${Fmt.clock(Math.abs(pendingSeek))})` : ''}
-              </span>
-              <span class="grow" />
-              <span class="muted time">{dur > 0 ? `-${Fmt.clock(dur - shownPos)}` : ''}</span>
+            <div class="vod-buttons">
+              <div class="vod-side">
+                <span class="time">
+                  {Fmt.clock(shownPos)}
+                  {pendingSeek ? `   (${pendingSeek > 0 ? '+' : '−'}${Fmt.clock(Math.abs(pendingSeek))})` : ''}
+                </span>
+              </div>
+              <div class="vod-center">
+                <button class="icon-btn skip" title="Back 30 seconds (Shift+←)" onClick={() => seekBy(-30000)}><Icon name="back30" size={32} /></button>
+                <button class="icon-btn skip" title="Back 10 seconds (←)" onClick={() => seekBy(-10000)}><Icon name="back10" size={32} /></button>
+                <button class="icon-btn big play" title="Play / pause (Space)" onClick={() => call('player.togglePause')}><Icon name={st.paused ? 'play' : 'pause'} size={28} /></button>
+                <button class="icon-btn skip" title="Forward 10 seconds (→)" onClick={() => seekBy(10000)}><Icon name="fwd10" size={32} /></button>
+                <button class="icon-btn skip" title="Forward 30 seconds (Shift+→)" onClick={() => seekBy(30000)}><Icon name="fwd30" size={32} /></button>
+              </div>
+              <div class="vod-side right">
+                {st.hasNext ? <button class="icon-btn" title="Next episode (N)" onClick={() => call('player.playNext')}><Icon name="next" /></button> : null}
+                <span class="muted time">{dur > 0 ? `-${Fmt.clock(dur - shownPos)}` : ''}</span>
+              </div>
             </div>
           </div>
         </>
