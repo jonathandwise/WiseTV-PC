@@ -13,22 +13,34 @@ export function SearchScreen() {
   const [query, setQuery] = useState(lastQuery);
   const [results, setResults] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [plexPending, setPlexPending] = useState(false);
   useStore((s) => s.favoriteChanges);
 
   useEffect(() => {
     lastQuery = query;
     const q = query.trim();
+    setPlexPending(false);
     if (q.length < 2) { setResults(null); return undefined; }
     setBusy(true);
     let alive = true;
     const t = setTimeout(async () => {
+      let local = null;
       try {
-        const r = await call('search.run', pid, q);
-        if (alive) setResults(r);
+        // What's on this PC shows straight away; Plex servers (a friend's may be offline) come after.
+        local = await call('search.run', pid, q);
+        if (alive) setResults(local);
       } catch (e) {
         if (alive) showToast(e.message);
       } finally {
         if (alive) setBusy(false);
+      }
+      if (!alive || !local) return;
+      setPlexPending(true);
+      try {
+        const hits = await call('search.plex', q);
+        if (alive) setResults({ ...local, plex: hits || [] });
+      } catch (_) { /* Plex unavailable: keep what's here */ } finally {
+        if (alive) setPlexPending(false);
       }
     }, 250);
     // Remember searches once typing pauses.
@@ -58,7 +70,7 @@ export function SearchScreen() {
   else if (!results) body = <CenterMessage title="Searching…" />;
   else {
     const empty = !results.channels.length && !results.programs.length && !results.movies.length && !results.series.length && !results.plex.length;
-    if (empty) body = <CenterMessage title={busy ? 'Searching…' : `Nothing found for “${q}”`} />;
+    if (empty) body = <CenterMessage title={busy || plexPending ? 'Searching…' : `Nothing found for “${q}”`} />;
     else {
       body = (
         <>
@@ -88,6 +100,7 @@ export function SearchScreen() {
                 else nav.push({ name: 'plexShow', serverId: it.serverId, ratingKey: it.grandparentRatingKey });
               }} />
           ))}
+          {plexPending ? <div class="section-header muted">Searching Plex…</div> : null}
         </>
       );
     }
@@ -96,7 +109,7 @@ export function SearchScreen() {
     <div class="page">
       <div class="page-title">Search</div>
       <div class="mt12 mb12 search-box">
-        <TextInput label="Search channels, programmes, movies and series" value={query} onInput={setQuery} autoFocus placeholder="Type to search…" />
+        <TextInput label="Search channels, programs, movies and series" value={query} onInput={setQuery} autoFocus placeholder="Type to search…" />
       </div>
       {results && (results.channels.length || results.programs.length) && q.length >= 2
         ? <div class="small muted mb8">On a channel: right-click (or M) for options · Space to add or remove a favorite</div> : null}

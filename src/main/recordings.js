@@ -170,7 +170,7 @@ function hasConflict(rec) {
 /** Records `p`, or the next `minutes` of the channel when it has no guide entry. */
 function record(ch, p, minutes = 60) {
   const now = Date.now();
-  if (p && p.stop <= now) return 'That programme has already finished';
+  if (p && p.stop <= now) return 'That program has already finished';
   if (storage.freeBytes() < storage.MIN_FREE_BYTES) return 'Not enough free space to record';
   if (p) {
     const existing = db.get('SELECT * FROM recordings WHERE playlistId = ? AND epgKey = ? AND programStart = ? LIMIT 1', ch.playlistId, p.epgKey, p.start);

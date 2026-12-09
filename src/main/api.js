@@ -10,7 +10,7 @@ const recordings = require('./recordings');
 const playback = require('./playback');
 const storage = require('./storage');
 const log = require('./log');
-const { XtreamApi, normalizeServer } = require('./xtream');
+const { loginTryingVariants } = require('./xtream');
 
 const visibleChannels = `SELECT * FROM channels WHERE playlistId = ? AND hidden = 0
   AND groupName NOT IN (SELECT categoryId FROM channel_groups WHERE playlistId = ? AND kind = 'live' AND hidden = 1)
@@ -144,11 +144,12 @@ const handlers = {
   'playlists.save': async (id, f) => {
     const old = playlist(id);
     if (!old) throw new Error('Playlist not found');
-    if (old.type === 'xtream') await new XtreamApi(f.server, f.username, f.password, f.userAgent).authenticate();
+    // An Xtream address that only works with http/https swapped (or as the bare host) is saved that way.
+    const login = old.type === 'xtream' ? await loginTryingVariants(f.server, f.username, f.password, f.userAgent, log) : null;
     db.update('playlists', {
       id,
       name: (f.name || '').trim() || old.name,
-      url: old.type === 'xtream' ? normalizeServer(f.server) : f.url.trim(),
+      url: login ? login.api.base : f.url.trim(),
       username: (f.username || '').trim(),
       password: (f.password || '').trim(),
       epgUrl: (f.epgUrl || '').trim(),
@@ -308,7 +309,21 @@ const handlers = {
   'player.tune': (ch, force) => playback.playChannel(ch, force),
   'player.setQueue': (items, index) => { playback.setQueue(items, index); return true; },
   'player.playVod': (item, startMs) => playback.playVod(item, startMs),
-  'player.playNext': () => playback.playNext(),
+  // A Plex episode is looked up afresh first, for its subtitle files and the server's current address
+  // (the queue was built when the first episode started).
+  'player.playNext': async () => {
+    let next = playback.nextInQueue();
+    if (!next) return { ok: false };
+    if (next.plexServer && next.plexKey) {
+      try {
+        next = await plexPlayable(await plex.metadata(next.plexServer, next.plexKey));
+        playback.refreshQueued(next);
+      } catch (e) {
+        log.i(`plex next episode refresh failed: ${e.message}`);
+      }
+    }
+    return { ...playback.playVod(next, 0), item: next };
+  },
   'player.playPlex': async (items, index, resume) => {
     const chosen = items[index];
     let full = chosen;
@@ -398,17 +413,25 @@ const handlers = {
     const progs = db.all('SELECT * FROM programs WHERE playlistId = ? AND gen = ? AND stop > ? AND title LIKE ? ORDER BY start LIMIT 60', pid, gen, now, like)
       .map((p) => ({ p, c: db.get('SELECT * FROM channels WHERE playlistId = ? AND epgId = ? ORDER BY hidden, sortIndex LIMIT 1', pid, p.epgKey) }))
       .filter((x) => x.c);
-    let plexHits = [];
-    if (plex.hasServer()) {
-      try { plexHits = (await plex.search(q)).map((it) => withPlexImages(it)); } catch (_) { /* ignore */ }
-    }
+    // Plex results come separately ('search.plex'): a slow or offline server mustn't hold these up.
     return {
       channels: chans,
       programs: progs,
       movies: db.all('SELECT * FROM vod WHERE playlistId = ? AND gen = ? AND name LIKE ? ORDER BY name LIMIT 40', pid, vodGen, like),
       series: db.all('SELECT * FROM series WHERE playlistId = ? AND gen = ? AND name LIKE ? ORDER BY name LIMIT 40', pid, vodGen, like),
-      plex: plexHits,
+      plex: [],
     };
+  },
+  'search.plex': async (q) => {
+    if (!plex.hasServer()) return [];
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => { log.i(`search plex timed out "${q}"`); resolve([]); }, 12000); });
+    try {
+      const hits = await Promise.race([plex.search(q).catch(() => []), timeout]);
+      return hits.map((it) => withPlexImages(it));
+    } finally {
+      clearTimeout(timer);
+    }
   },
 };
 

@@ -2,7 +2,41 @@
 // Minimal Xtream Codes client.
 const http = require('./http');
 
-const OTHER_APP_HINT = 'If this login works in another app such as TiviMate, close that app first: your provider may allow only one connection at a time.';
+const OTHER_APP_HINT = 'If this login works in another app or device (WiseTV or TiviMate on your TV, say), stop watching there first: your provider may allow only one connection at a time.';
+
+/**
+ * The address didn't lead to an Xtream login at all (no answer, "not found", or not Xtream data),
+ * as opposed to the server answering and refusing it. Worth trying a variant of the address.
+ */
+class WrongAddressError extends Error {
+  constructor(message) {
+    super(message);
+    this.wrongAddress = true;
+  }
+}
+
+function hostOf(base) {
+  try { return new URL(base).host || base; } catch (_) { return base; }
+}
+
+/** Plain-language explanation of a server that couldn't be reached at all. */
+function unreachableMessage(base, e) {
+  const why = String((e && e.message) || 'no answer').trim();
+  return `Couldn't reach the server ${hostOf(base)}: ${why}${/[.!?]$/.test(why) ? '' : '.'} ` +
+    'If it works on another device on the same network, check for a VPN, firewall or antivirus app blocking WiseTV, then try again.';
+}
+
+/**
+ * Versions of a server address worth trying when the one typed doesn't lead to a login:
+ * as typed, with http/https swapped, and without anything after the host and port.
+ */
+function addressVariants(input) {
+  const first = normalizeServer(input);
+  const swap = (u) => (/^https:\/\//i.test(u) ? `http://${u.slice(8)}` : `https://${u.replace(/^[a-z]+:\/\//i, '')}`);
+  const m = /^(https?:\/\/[^/?#]+)/i.exec(first);
+  const root = m ? m[1] : first;
+  return [...new Set([first, swap(first), root, swap(root)])];
+}
 
 function inUseMessage(max) {
   return `Your provider's ${max === 1 ? '1 connection is' : `${max} connections are`} in use by another app or device ` +
@@ -88,14 +122,18 @@ class XtreamApi {
       if (e instanceof http.HttpError) {
         if (e.status === 401 || e.status === 403) throw new Error(`The server refused the login (HTTP ${e.status}). Check the username and password. ${OTHER_APP_HINT}`);
         if ([429, 456, 458, 509].includes(e.status)) throw new ConnectionLimitError(null);
+        if (e.status === 404) {
+          throw new WrongAddressError(`The server answered, but not as an Xtream Codes login (HTTP 404) at ${this.base}. ` +
+            'Copy the server address exactly as your provider gave it, including http:// or https:// and any port such as :8080.');
+        }
         throw new Error(`The server returned an error (HTTP ${e.status}).`);
       }
-      throw e;
+      throw new WrongAddressError(unreachableMessage(this.base, e));
     }
     try {
       return JSON.parse(text);
     } catch (_) {
-      throw new Error("The server didn't return Xtream data. Check the server address.");
+      throw new WrongAddressError(`The server at ${this.base} didn't return Xtream Codes data. Check the server address (http:// or https://, and any port such as :8080).`);
     }
   }
 
@@ -197,4 +235,29 @@ class XtreamApi {
   }
 }
 
-module.exports = { XtreamApi, normalizeServer, credsFromM3uUrl, inUseMessage, ConnectionLimitError, OTHER_APP_HINT };
+/**
+ * Logs in with the address as typed; if that doesn't lead to an Xtream login at all, tries the other
+ * of http/https and the bare host (copied addresses often differ in just that). A server that answers
+ * and refuses the login isn't retried. Resolves to { api, auth }.
+ */
+async function loginTryingVariants(server, username, password, userAgent, log) {
+  let firstError = null;
+  for (const candidate of addressVariants(server)) {
+    const api = new XtreamApi(candidate, username, password, userAgent);
+    try {
+      const auth = await api.authenticate();
+      if (firstError && log) log.i(`xtream login worked at another address scheme=${candidate.split(':')[0]}`);
+      return { api, auth };
+    } catch (e) {
+      if (!e.wrongAddress) throw e;
+      if (log) log.i(`xtream login failed scheme=${candidate.split(':')[0]}: ${String(e.message).slice(0, 60)}`);
+      if (!firstError) firstError = e;
+    }
+  }
+  throw firstError || new Error('Login failed. Check the server address.');
+}
+
+module.exports = {
+  XtreamApi, normalizeServer, credsFromM3uUrl, inUseMessage, ConnectionLimitError, OTHER_APP_HINT,
+  addressVariants, loginTryingVariants, unreachableMessage, WrongAddressError,
+};

@@ -67,7 +67,7 @@ class Recorder {
       this.requestStop(`Ended during the extra minutes so “${by.title}” could start`);
     }, () => this.stopRequested);
     if (!lease) {
-      await this.finish(this.stopReason || 'There was no free connection while this programme was on');
+      await this.finish(this.stopReason || 'There was no free connection while this program was on');
       return;
     }
     this.setStatus('recording', null);

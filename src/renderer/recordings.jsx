@@ -23,13 +23,13 @@ export function RecordingsScreen() {
 
   let body;
   if (tab === 0) {
-    body = !upcoming.length ? <CenterMessage title="Nothing scheduled" subtitle="In the TV guide, right-click a programme (or press M) and choose Record." />
+    body = !upcoming.length ? <CenterMessage title="Nothing scheduled" subtitle="In the TV guide, right-click a program (or press M) and choose Record." />
       : upcoming.map((r) => <RecordingRow key={r.id} r={r} conflict={conflicts.has(r.id)} onClick={() => setOpenRec(r)} />);
   } else if (tab === 1) {
     body = !done.length ? <CenterMessage title="No recordings yet" />
       : done.map((r) => <RecordingRow key={r.id} r={r} onClick={() => setOpenRec(r)} onDblClick={() => r.status === 'completed' && playRecording(r.id)} />);
   } else {
-    body = !ruleList.length ? <CenterMessage title="No series rules" subtitle="In the TV guide, open a programme's menu and choose Record series." />
+    body = !ruleList.length ? <CenterMessage title="No series rules" subtitle="In the TV guide, open a program's menu and choose Record series." />
       : ruleList.map((rule) => {
         const count = upcoming.filter((r) => r.ruleId === rule.id).length;
         const kept = done.filter((r) => r.ruleId === rule.id && r.status === 'completed').length;
@@ -112,7 +112,7 @@ function RecordingDialog({ r, onDismiss }) {
           <MenuRow text="Stop recording (keep what's recorded)" danger onClick={() => act(() => call('rec.stop', r.id), 'Recording stopped')} />
         </>
       ) : r.status === 'scheduled' ? (
-        <MenuRow text="Cancel this recording" danger autoFocus onClick={() => act(() => call('rec.cancel', r.id), 'Recording cancelled')} />
+        <MenuRow text="Cancel this recording" danger autoFocus onClick={() => act(() => call('rec.cancel', r.id), 'Recording canceled')} />
       ) : r.status === 'completed' ? (
         <>
           <MenuRow text="Play" autoFocus onClick={() => { onDismiss(); playRecording(r.id); }} />

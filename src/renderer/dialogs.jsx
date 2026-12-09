@@ -32,7 +32,7 @@ export function ProgramDialog({ menu, onDismiss }) {
   if (airing) actions.push({ label: 'Watch now', onClick: () => { onDismiss(); tune(ch, true); } });
   if (!finished && !loading) {
     if (existing && existing.status === 'recording') actions.push({ label: 'Stop recording', danger: true, onClick: () => act(async () => { await call('rec.stop', existing.id); return 'Recording stopped'; }) });
-    else if (existing) actions.push({ label: 'Cancel recording', danger: true, onClick: () => act(async () => { await call('rec.cancel', existing.id); return 'Recording cancelled'; }) });
+    else if (existing) actions.push({ label: 'Cancel recording', danger: true, onClick: () => act(async () => { await call('rec.cancel', existing.id); return 'Recording canceled'; }) });
     else if (!p) {
       for (const m of [30, 60, 120, 180]) {
         actions.push({ label: `Record the next ${m < 60 ? `${m} minutes` : m === 60 ? 'hour' : `${m / 60} hours`}`, onClick: () => act(() => call('rec.record', ch, null, m)) });

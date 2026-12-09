@@ -234,10 +234,10 @@ function createTray() {
   tray.setToolTip('WiseTV');
   const update = () => {
     const recs = require('./recordings').activeCount;
-    tray.setToolTip(recs ? `WiseTV · recording ${recs} programme${recs === 1 ? '' : 's'}` : 'WiseTV');
+    tray.setToolTip(recs ? `WiseTV · recording ${recs} program${recs === 1 ? '' : 's'}` : 'WiseTV');
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open WiseTV', click: showWindows },
-      ...(recs ? [{ label: `Recording ${recs} programme${recs === 1 ? '' : 's'}`, enabled: false }] : []),
+      ...(recs ? [{ label: `Recording ${recs} program${recs === 1 ? '' : 's'}`, enabled: false }] : []),
       { type: 'separator' },
       { label: 'Quit WiseTV', click: () => confirmQuit() },
     ]));
@@ -257,7 +257,7 @@ async function confirmQuit() {
       defaultId: 1,
       cancelId: 1,
       title: 'WiseTV',
-      message: `WiseTV is recording ${recs} programme${recs === 1 ? '' : 's'}.`,
+      message: `WiseTV is recording ${recs} program${recs === 1 ? '' : 's'}.`,
       detail: 'Quitting stops the recording. What was recorded so far is kept.',
     });
     if (r.response !== 0) return;

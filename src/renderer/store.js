@@ -105,6 +105,16 @@ export async function playVod(item, startMs) {
   return r;
 }
 
+/**
+ * Plays the next episode. Goes the same way as any other title, so a recording holding the
+ * connection shows the usual message instead of a black screen.
+ */
+export async function playNext() {
+  const r = await call('player.playNext');
+  if (r.blocked) setState({ blocked: { ...r.blocked, channel: null, vod: r.item, vodStart: 0, fullscreen: true } });
+  return r;
+}
+
 export async function playQueue(items, index, startMs) {
   await call('player.setQueue', items, index);
   return playVod(items[index], startMs);

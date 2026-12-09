@@ -5,7 +5,7 @@ const http = require('./http');
 const settings = require('./settings');
 const log = require('./log');
 const m3u = require('./m3u');
-const { XtreamApi, credsFromM3uUrl } = require('./xtream');
+const { XtreamApi, credsFromM3uUrl, loginTryingVariants, unreachableMessage } = require('./xtream');
 
 const xtream = (pl) => new XtreamApi(pl.url, pl.username, pl.password, pl.userAgent);
 
@@ -16,8 +16,7 @@ function hostOf(url) {
 let addedWhileInUse = null;
 
 async function addXtream({ name = '', server, username, password, epgUrl = '', userAgent = '' }) {
-  const api = new XtreamApi(server, username.trim(), password.trim(), userAgent);
-  const auth = await api.authenticate();
+  const { api, auth } = await loginTryingVariants(server, username.trim(), password.trim(), userAgent, log);
   addedWhileInUse = auth.inUse ? auth.maxConnections : null;
   const id = db.insert('playlists', {
     name: name.trim() || hostOf(api.base),
@@ -239,8 +238,11 @@ async function syncM3u(pl, progress) {
   try {
     input = await http.stream(pl.url, { userAgent: pl.userAgent, connectMs: 30000, idleMs: 60000 });
   } catch (e) {
-    if (e instanceof http.HttpError) throw new Error(`Playlist download failed (HTTP ${e.status})`);
-    throw e;
+    if (e instanceof http.HttpError) {
+      throw new Error(`Playlist download failed (HTTP ${e.status}).` +
+        (e.status === 404 ? ' Check the link is complete, and whether it starts with http:// or https://.' : ''));
+    }
+    throw new Error(`${unreachableMessage(pl.url, e)} Also check whether the link starts with http:// or https://.`);
   }
   await m3u.parse(input, (urls) => { headerEpg = urls.join('\n'); }, (e) => {
     if (m3u.classify(e.url) === 'live') {

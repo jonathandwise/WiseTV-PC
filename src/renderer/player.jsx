@@ -1,7 +1,7 @@
 // Full-screen player: live TV (info banner, channel list, options) and movies/episodes/recordings.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, win, useNow, useEvent, Fmt } from './lib';
-import { useStore, setState, getState, nav, tune, toggleFavorite, isFavorite } from './store';
+import { useStore, setState, getState, nav, tune, toggleFavorite, isFavorite, playNext } from './store';
 import { useKeys } from './keys';
 import { useFullVideo, pointerMoved } from './video';
 import { MenuRow, ProgressLine, RecDot, Img, Spinner, Icon, VolumeControl } from './components';
@@ -212,7 +212,7 @@ function LivePlayer({ channel }) {
               {st.previousChannel ? <CtlButton icon="swap" label="Last channel" title={`Back to ${st.previousChannel.name} (P)`} onClick={() => tune(st.previousChannel, true)} /> : null}
               <div class="ctl-volume"><VolumeControl /></div>
               <span class="grow" />
-              <CtlButton icon="rec" label="Record" title="Record this programme or series" onClick={() => setState({ programMenu: { channel, program: programAt(channel, Date.now()) } })} />
+              <CtlButton icon="rec" label="Record" title="Record this program or series" onClick={() => setState({ programMenu: { channel, program: programAt(channel, Date.now()) } })} />
               <CtlButton icon="list" label="Channels" title="Channel list (Enter)" onClick={() => setListOpen(true)} />
               <CtlButton icon="guide" label="TV Guide" title="Back to the guide; the channel keeps playing in the corner (Esc)" onClick={() => nav.pop()} />
               <CtlButton icon="menu" label="Options" title="Audio, subtitles, picture size and more (M or right-click)" onClick={() => setMenuOpen(true)} />
@@ -268,7 +268,7 @@ function InfoBanner({ channel: ch, viaRelay, children }) {
           {isFavorite(ch) ? <span class="fav">★</span> : null}
           {viaRelay ? <span class="muted small">·  watching through the recording</span> : null}
         </div>
-        <div class="banner-title ell">{cur ? cur.title : 'No programme information'}</div>
+        <div class="banner-title ell">{cur ? cur.title : 'No program information'}</div>
         {cur ? (
           <div class="row center-v gap12">
             <span class="muted">{Fmt.range(cur.start, cur.stop)}</span>
@@ -397,7 +397,7 @@ function PlayerMenu({ live, onClose }) {
         <div class="panel-title mb8">Options</div>
         {live ? (
           <>
-            <MenuRow text="Record / programme options" autoFocus onClick={() => { onClose(); setState({ programMenu: { channel: live, program: programAt(live, Date.now()) } }); }} />
+            <MenuRow text="Record / program options" autoFocus onClick={() => { onClose(); setState({ programMenu: { channel: live, program: programAt(live, Date.now()) } }); }} />
             {live.id > 0 ? <MenuRow text={isFavorite(live) ? 'Remove from favorites' : 'Add to favorites'} onClick={() => { onClose(); toggleFavorite(live); }} /> : null}
             {st.previousChannel ? <MenuRow text="Previous channel" detail={st.previousChannel.name} onClick={() => { onClose(); tune(st.previousChannel, true); }} /> : null}
           </>
@@ -482,7 +482,7 @@ function VodPlayer({ item }) {
     return () => clearInterval(t);
   }, [nextUp]);
   useEffect(() => {
-    if (nextUp && countdown <= 0) { setNextUp(null); setMessage(null); call('player.playNext'); }
+    if (nextUp && countdown <= 0) { setNextUp(null); setMessage(null); playNext(); }
   }, [countdown]);
 
   const seekBy = (ms) => {
@@ -497,7 +497,7 @@ function VodPlayer({ item }) {
 
   useKeys((e) => {
     if (nextUp) {
-      if (e.key === 'Enter') { setNextUp(null); setMessage(null); call('player.playNext'); return true; }
+      if (e.key === 'Enter') { setNextUp(null); setMessage(null); playNext(); return true; }
       if (e.key === 'Escape' || e.key === 'Backspace') { setNextUp(null); return true; }
       return false;
     }
@@ -514,7 +514,7 @@ function VodPlayer({ item }) {
       case 'ArrowUp': volumeBy(5); poke(); return true;
       case 'ArrowDown': volumeBy(-5); poke(); return true;
       case 'm': case 'M': case 'ContextMenu': setMenuOpen(true); return true;
-      case 'n': case 'N': case 'MediaTrackNext': if (st.hasNext) call('player.playNext'); return true;
+      case 'n': case 'N': case 'MediaTrackNext': if (st.hasNext) playNext(); return true;
       default: return false;
     }
   }, !menuOpen);
@@ -583,7 +583,7 @@ function VodPlayer({ item }) {
                 <button class="icon-btn skip" title="Forward 30 seconds (Shift+→)" onClick={() => seekBy(30000)}><Icon name="fwd30" size={32} /></button>
               </div>
               <div class="vod-side right">
-                {st.hasNext ? <button class="icon-btn" title="Next episode (N)" onClick={() => call('player.playNext')}><Icon name="next" /></button> : null}
+                {st.hasNext ? <button class="icon-btn" title="Next episode (N)" onClick={() => playNext()}><Icon name="next" /></button> : null}
                 <span class="muted time">{dur > 0 ? `-${Fmt.clock(dur - shownPos)}` : ''}</span>
               </div>
             </div>
@@ -595,7 +595,7 @@ function VodPlayer({ item }) {
           <div class="accent">Next episode in {countdown}</div>
           <div class="next-title">{nextUp.subtitle || nextUp.title}</div>
           <div class="row gap8 mt8">
-            <button class="btn primary small" onClick={() => { setNextUp(null); call('player.playNext'); }}>Play now</button>
+            <button class="btn primary small" onClick={() => { setNextUp(null); playNext(); }}>Play now</button>
             <button class="btn small" onClick={() => setNextUp(null)}>Cancel</button>
           </div>
         </div>

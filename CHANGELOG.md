@@ -2,6 +2,14 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.3.0
+- Search shows channels, the TV guide, movies and series straight away; Plex results follow (a slow or offline Plex server no longer holds everything up, and gives up after 12 seconds)
+- Adding or editing an Xtream playlist is more forgiving: if the address doesn't work as typed, WiseTV also tries it with http/https swapped and with just the server name. Clearer messages when the server can't be reached
+- Next episode: if a recording is using your connection, you now get the usual message instead of nothing happening. Plex next episodes now come with their subtitles
+- TV guide: episode numbers show as "S1 E5" instead of the guide's internal codes
+- Playlists with no TV guide link no longer reload every time WiseTV starts
+- American spellings throughout ("program", "canceled")
+
 ## 1.2.0
 - Movies and episodes: new buttons to go back or forward 30 seconds and 10 seconds. Clicking a button several times quickly adds the jumps together
 - The play/pause button is now in the middle of the controls, bigger and between the skip buttons

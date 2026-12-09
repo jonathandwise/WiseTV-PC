@@ -194,6 +194,16 @@ function playNext() {
   return playVod(next, 0);
 }
 
+/** The next title in the queue (the next episode), if any. */
+function nextInQueue() {
+  return queue[queueIndex + 1] || null;
+}
+
+/** Swaps a queued title for a freshly prepared copy (same key). */
+function refreshQueued(item) {
+  queue = queue.map((q) => (q.key === item.key ? item : q));
+}
+
 function recordingPlayable(rec) {
   if (!rec.filePath) return null;
   return {
@@ -487,7 +497,7 @@ function shutdown() {
 }
 
 module.exports = {
-  init, state, playChannel, setQueue, playVod, playNext, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo,
+  init, state, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo,
   setVolume, toggleMute, setSpeed, setResize, trackOptions, selectTrack, streamInfo, setVideoRect, shutdown,
   get nowPlaying() { return nowPlaying; },
 };

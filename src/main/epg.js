@@ -114,8 +114,12 @@ async function parseXmltv(input, sink, shiftMs = 0) {
           else if (name === 'desc' && !prog.desc) prog.desc = t;
           else if (name === 'category' && !prog.category) prog.category = t;
           else if (name === 'episode-num') {
-            if (epSystem === 'xmltv_ns') prog.epNs = t;
-            else if (epSystem === 'onscreen' || !prog.epOn) prog.epOn = t;
+            const sys = (epSystem || '').toLowerCase();
+            if (sys === 'xmltv_ns') prog.epNs = t;
+            else if (sys === 'onscreen') prog.epOn = t;
+            // Readable forms some guides use; "onscreen" still wins if it comes later.
+            else if (['', 'common', 'sxxexx'].includes(sys)) { if (!prog.epOn) prog.epOn = t; }
+            // Anything else (dd_progid, thetvdb.com, imdb.com...) is an internal id, not for people.
           }
         }
       }
@@ -192,7 +196,12 @@ const visibleChannelsSql = `SELECT * FROM channels WHERE playlistId = ? AND hidd
  */
 async function importEpg(pl, progress) {
   const urls = urlsFor(pl);
-  if (!urls.length) return 0;
+  if (!urls.length) {
+    // Nothing to fetch: still count it as checked, or the playlist looks stale forever and gets
+    // reloaded on every start (painful for big free lists like IPTV-org).
+    db.run('UPDATE playlists SET lastEpgSync = ? WHERE id = ?', Date.now(), pl.id);
+    return 0;
+  }
   const channels = db.all(visibleChannelsSql, pl.id, pl.id);
   const wanted = new Set();
   const byName = new Map();
@@ -225,7 +234,7 @@ async function importEpg(pl, progress) {
       db.insertMany('programs', batch);
       count += batch.length;
       batch = [];
-      if (count % 25000 < 1000) progress(`Loading TV guide… ${Math.floor(count / 1000)}k programmes`);
+      if (count % 25000 < 1000) progress(`Loading TV guide… ${Math.floor(count / 1000)}k programs`);
     };
     try {
       const input = await http.stream(urls[i], { userAgent: pl.userAgent, connectMs: 30000, idleMs: 60000 });
