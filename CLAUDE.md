@@ -36,3 +36,31 @@ Never delete or re-use a published version: apps compare version numbers, so a r
 `WISETV_DEBUG=1`. The Fire TV repo's `ci/mock_server.py` + `ci/make_media.sh` provide a mock Xtream/Plex server.
 
 User data on Windows: `%APPDATA%\WiseTV` (settings.json, wisetv.db, wisetv.log, mpv.log). Recordings: `Videos\WiseTV`.
+
+## WiseTV is one app on three devices (read this before any change)
+
+Jonathan thinks of WiseTV as **one app in three forms**, each in its own repo:
+
+| Device | Repo | Built with |
+|---|---|---|
+| Fire TV (remote control) | `jonathandwise/wisetv` (private; releases go to the public `jonathandwise/wisetv-releases`) | Kotlin, Compose for TV, Media3, Room |
+| Windows (mouse and keyboard) | `jonathandwise/WiseTV-PC` | Electron, Preact, mpv, node:sqlite |
+| Phone (touch) | `jonathandwise/WiseTV-mobile` | Kotlin, Compose, Media3, Room |
+
+Fire TV and Phone share most of their data, Plex and player code (`data/`, `player/`), file for file;
+Windows is a JavaScript port of the same logic (`src/main/`).
+
+**For every change Jonathan asks for, in any of the three:**
+1. Decide which devices it applies to, and say so in one line before starting ("all three", "Fire TV and
+   Phone", "Windows only: mouse handling"). Bug fixes in shared logic (Xtream, M3U, TV guide parsing, Plex,
+   search, playback queue, connection limit) go to **all three** unless there's a reason not to.
+2. If the other repos aren't open in this session, attach them (`add_repo`) and make the change there too,
+   or tell Jonathan which repos still need it. Never leave a shared fix in only one version silently.
+3. Respect the differences that are on purpose (listed in `FEATURES.md` with reasons): no recording on the
+   phone; Chromecast and background audio only on the phone; Dolby passthrough only on Fire TV; Windows
+   plays through mpv, so the Android decoder workarounds don't apply there.
+4. Update `FEATURES.md` in **all three repos** (it's the same file in each) when a feature or fix lands, or
+   when one is deliberately left out of a device.
+5. Release each changed app the way its own section of this file says, with a plain-language changelog.
+
+Wording in the apps: American English ("program", "canceled", "favorite").
