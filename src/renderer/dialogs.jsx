@@ -30,13 +30,6 @@ export function ProgramDialog({ menu, onDismiss }) {
 
   const actions = [];
   if (airing) actions.push({ label: 'Watch now', onClick: () => { onDismiss(); tune(ch, true); } });
-  if (catchUpAvailable(ch, p, now)) {
-    actions.push({
-      label: finished ? 'Watch (catch-up)' : 'Watch from the start',
-      detail: finished ? 'from the provider\'s archive' : 'catch-up',
-      onClick: () => { onDismiss(); playCatchUp(ch, p); },
-    });
-  }
   if (!finished && !loading) {
     if (existing && existing.status === 'recording') actions.push({ label: 'Stop recording', danger: true, onClick: () => act(async () => { await call('rec.stop', existing.id); return 'Recording stopped'; }) });
     else if (existing) actions.push({ label: 'Cancel recording', danger: true, onClick: () => act(async () => { await call('rec.cancel', existing.id); return 'Recording canceled'; }) });
@@ -49,6 +42,14 @@ export function ProgramDialog({ menu, onDismiss }) {
   if (p && !loading) {
     if (rule) actions.push({ label: 'Stop recording this series', danger: true, onClick: () => act(async () => { await call('rec.deleteRule', rule.id); return 'Series recording removed'; }) });
     else if (!finished) actions.push({ label: 'Record series', detail: 'every airing on this channel', onClick: () => act(() => call('rec.addSeriesRule', ch, p)) });
+  }
+  // Catch-up entries come after the recording ones, the same order as on Fire TV.
+  if (catchUpAvailable(ch, p, now)) {
+    actions.push({
+      label: finished ? 'Watch (catch-up)' : 'Watch from the start',
+      detail: finished ? 'from the provider\'s archive' : 'catch-up',
+      onClick: () => { onDismiss(); playCatchUp(ch, p); },
+    });
   }
   if (ch.archiveDays > 0) {
     actions.push({ label: 'Catch-up', detail: `past ${ch.archiveDays} day${ch.archiveDays === 1 ? '' : 's'} on this channel`, onClick: () => { onDismiss(); setState({ catchUp: { channel: ch } }); } });

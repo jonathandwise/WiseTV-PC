@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.5.1
+- A program's menu lists "Watch from the start" and "Catch-up" after the recording choices, the same order as on the Fire TV and phone apps
+
 ## 1.5.0
 - New: pause and rewind live TV (timeshift). WiseTV keeps the last 30 minutes of the channel you're watching on this PC's disk: pause as long as you like, rewind with ← (Shift+← for 30 seconds), skip ahead with →, and press End or the Live button to jump back to live. A timeline shows how far behind live you are. Change the length or turn it off in Settings > Playback
 - New: catch-up. On channels where your provider keeps past programs (marked ↺ in the guide), open a program's menu for "Watch from the start", or "Catch-up" to pick from the past days' programs. Also in the player's Options
