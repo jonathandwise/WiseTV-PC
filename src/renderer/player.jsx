@@ -1,7 +1,7 @@
 // Full-screen player: live TV (info banner, channel list, options) and movies/episodes/recordings.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, win, useNow, useEvent, Fmt } from './lib';
-import { useStore, setState, getState, nav, tune, toggleFavorite, isFavorite, playNext } from './store';
+import { useStore, setState, getState, nav, tune, toggleFavorite, isFavorite, playNext, playCatchUp, catchUpAvailable } from './store';
 import { useKeys } from './keys';
 import { useFullVideo, pointerMoved } from './video';
 import { MenuRow, ProgressLine, RecDot, Img, Spinner, Icon, VolumeControl } from './components';
@@ -147,7 +147,11 @@ function LivePlayer({ channel }) {
     switch (e.key) {
       case 'ArrowUp': case 'PageUp': case 'MediaTrackPrevious': step(-1); return true;
       case 'ArrowDown': case 'PageDown': case 'MediaTrackNext': step(1); return true;
-      case 'ArrowLeft': case 'ArrowRight': case 'i': case 'I': poke(); return true;
+      // Timeshift: ← / → rewind and skip ahead (Shift: 30 s), End jumps back to live.
+      case 'ArrowLeft': if (st.timeshift) call('player.seekBy', e.shiftKey ? -30000 : -10000); poke(); return true;
+      case 'ArrowRight': if (st.timeshift) call('player.seekBy', e.shiftKey ? 30000 : 10000); poke(); return true;
+      case 'End': if (st.timeshift) call('player.toLive'); poke(); return true;
+      case 'i': case 'I': poke(); return true;
       case 'Enter': setListOpen(true); return true;
       case 'm': case 'M': case 'ContextMenu': setMenuOpen(true); return true;
       case ' ': case 'MediaPlayPause': if (!e.repeat) { call('player.togglePause'); poke(); } return true;
@@ -198,15 +202,20 @@ function LivePlayer({ channel }) {
       onWheel={(e) => { volumeBy(e.deltaY < 0 ? 5 : -5); }}
     >
       {st.buffering && pending == null ? <div class="center-abs"><Spinner /></div> : null}
-      {st.paused ? <div class="center-abs"><div class="pill ov">❚❚&nbsp; Paused</div></div> : null}
+      {st.paused ? <div class="center-abs"><div class="pill ov">❚❚&nbsp; Paused{st.timeshift && st.timeshift.behind > 5000 ? `  ·  ${Fmt.clock(st.timeshift.behind)} behind live` : ''}</div></div> : null}
+      {!showControls && !st.paused && st.timeshift && st.timeshift.behind > 10000 ? <div class="top-right-badge ov behind-live">{Fmt.clock(st.timeshift.behind)} behind live</div> : null}
       {message ? <div class="top-message ov">{message}</div> : null}
       {digits ? <div class="digits ov">{digits}</div> : null}
       <VolumeOsd />
       {showControls ? (
         <>
           <InfoBanner channel={shown} viaRelay={st.viaRelay && pending == null}>
+            {st.timeshift && pending == null ? <TimeshiftBar ts={st.timeshift} /> : null}
             <div class="live-controls" onClick={(e) => { e.stopPropagation(); poke(8000); }} onDblClick={(e) => e.stopPropagation()}>
               <CtlButton icon={st.paused ? 'play' : 'pause'} label={st.paused ? 'Play' : 'Pause'} title="Pause / play (Space)" onClick={() => call('player.togglePause')} />
+              {st.timeshift ? <CtlButton icon="back10" label="Back 10 s" title="Rewind 10 seconds (←, Shift+← for 30)" onClick={() => call('player.seekBy', -10000)} /> : null}
+              {st.timeshift ? <CtlButton icon="fwd10" label="Ahead 10 s" title="Skip ahead 10 seconds (→, Shift+→ for 30)" onClick={() => call('player.seekBy', 10000)} /> : null}
+              {st.timeshift && st.timeshift.behind > 5000 ? <CtlButton icon="live" label="Live" title="Back to live (End)" onClick={() => call('player.toLive')} /> : null}
               <CtlButton icon="chevU" label="Channel up" title="Previous channel in the list (↑)" onClick={() => step(-1)} />
               <CtlButton icon="chevD" label="Channel down" title="Next channel in the list (↓)" onClick={() => step(1)} />
               {st.previousChannel ? <CtlButton icon="swap" label="Last channel" title={`Back to ${st.previousChannel.name} (P)`} onClick={() => tune(st.previousChannel, true)} /> : null}
@@ -232,6 +241,29 @@ function LivePlayer({ channel }) {
         />
       ) : null}
       {menuOpen ? <PlayerMenu live={channel} onClose={() => setMenuOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/** Live TV timeshift: what's kept (to rewind into) and where the picture is, with how far behind live. */
+function TimeshiftBar({ ts }) {
+  const span = Math.max(1, ts.end - ts.start);
+  const pct = (v) => `${Math.max(0, Math.min(100, ((v - ts.start) / span) * 100))}%`;
+  const live = ts.behind <= 5000;
+  return (
+    <div class="timeshift ov" onClick={(e) => e.stopPropagation()}>
+      <span class="muted small" title="How far back you can rewind">−{Fmt.clock(span)}</span>
+      <div class="timeshift-bar"
+        title="Click to jump there"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const target = ts.start + ((e.clientX - r.left) / r.width) * span;
+          call('player.seekBy', Math.round(target - ts.pos));
+        }}>
+        <div class="buffered" style={{ left: 0, width: '100%' }} />
+        <div class="pos" style={{ left: pct(ts.pos) }} />
+      </div>
+      {live ? <span class="live-badge">● LIVE</span> : <span class="behind-live">{Fmt.clock(ts.behind)} behind live</span>}
     </div>
   );
 }
@@ -281,7 +313,7 @@ function InfoBanner({ channel: ch, viaRelay, children }) {
       </div>
       <div class="banner-right">
         <div class="clock">{Fmt.time(now)}</div>
-        <div class="muted small">↑↓ channels · Enter list · M options · P previous</div>
+        <div class="muted small">↑↓ channels · ←→ rewind / skip · Enter list · M options</div>
       </div>
       </div>
       {children}
@@ -398,6 +430,8 @@ function PlayerMenu({ live, onClose }) {
         {live ? (
           <>
             <MenuRow text="Record / program options" autoFocus onClick={() => { onClose(); setState({ programMenu: { channel: live, program: programAt(live, Date.now()) } }); }} />
+            {catchUpAvailable(live, programAt(live, Date.now())) ? <MenuRow text="Watch from the start" detail="catch-up" onClick={() => { onClose(); playCatchUp(live, programAt(live, Date.now())); }} /> : null}
+            {live.archiveDays > 0 ? <MenuRow text="Catch-up" detail={`past ${live.archiveDays} day${live.archiveDays === 1 ? '' : 's'}`} onClick={() => { onClose(); setState({ catchUp: { channel: live } }); }} /> : null}
             {live.id > 0 ? <MenuRow text={isFavorite(live) ? 'Remove from favorites' : 'Add to favorites'} onClick={() => { onClose(); toggleFavorite(live); }} /> : null}
             {st.previousChannel ? <MenuRow text="Previous channel" detail={st.previousChannel.name} onClick={() => { onClose(); tune(st.previousChannel, true); }} /> : null}
           </>

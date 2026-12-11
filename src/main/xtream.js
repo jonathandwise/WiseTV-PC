@@ -111,6 +111,43 @@ class XtreamApi {
   }
 
   liveUrl(id, ext) { return `${this.base}/live/${this.username}/${this.password}/${id}.${ext}`; }
+
+  /**
+   * Catch-up address for a past program. `start` is "YYYY-MM-DD:HH-MM" in the server's own time
+   * zone. Two styles exist; most servers take the first, some only the second.
+   */
+  catchUpUrl(id, start, minutes, ext, style = 'path') {
+    const e = encodeURIComponent;
+    if (style === 'php') {
+      return `${this.base}/streaming/timeshift.php?username=${e(this.username)}&password=${e(this.password)}` +
+        `&stream=${e(id)}&start=${e(start)}&duration=${minutes}`;
+    }
+    return `${this.base}/timeshift/${e(this.username)}/${e(this.password)}/${minutes}/${start}/${id}.${ext}`;
+  }
+
+  /**
+   * The provider's own list of a channel's programs, past ones included, each with its start in the
+   * server's clock (what a catch-up address needs) and whether it can be watched again.
+   */
+  async listings(id) {
+    const el = await this.tree(this.apiUrl('get_simple_data_table', `&stream_id=${encodeURIComponent(id)}`));
+    const rows = el && Array.isArray(el.epg_listings) ? el.epg_listings : [];
+    const b64 = (s) => {
+      if (!s) return '';
+      try {
+        const t = Buffer.from(String(s), 'base64').toString('utf8');
+        return /\uFFFD/.test(t) ? String(s) : t;
+      } catch (_) { return String(s); }
+    };
+    return rows.map((r) => ({
+      title: b64(r.title).trim() || 'Program',
+      description: b64(r.description).trim(),
+      start: (int(str(r, 'start_timestamp'), 0) || 0) * 1000,
+      stop: (int(str(r, 'stop_timestamp'), 0) || 0) * 1000,
+      serverStart: str(r, 'start') || '',
+      hasArchive: str(r, 'has_archive') === '1',
+    })).filter((r) => r.start > 0 && r.stop > r.start);
+  }
   movieUrl(id, ext) { return `${this.base}/movie/${this.username}/${this.password}/${id}.${ext}`; }
   episodeUrl(id, ext) { return `${this.base}/series/${this.username}/${this.password}/${id}.${ext}`; }
 
@@ -156,6 +193,7 @@ class XtreamApi {
       maxConnections: max,
       activeConnections: active,
       inUse: active >= max,
+      timezone: root.server_info && root.server_info.timezone ? String(root.server_info.timezone) : null,
     };
   }
 

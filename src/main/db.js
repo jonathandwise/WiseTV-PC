@@ -10,12 +10,12 @@ CREATE TABLE IF NOT EXISTS playlists (
   m3uEpgUrl TEXT NOT NULL DEFAULT '', userAgent TEXT NOT NULL DEFAULT '', maxConnections INTEGER NOT NULL DEFAULT 1,
   expiresAt INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', lastSync INTEGER NOT NULL DEFAULT 0,
   lastEpgSync INTEGER NOT NULL DEFAULT 0, epgGen INTEGER NOT NULL DEFAULT 0, vodGen INTEGER NOT NULL DEFAULT 0,
-  epgShiftMinutes INTEGER NOT NULL DEFAULT 0);
+  epgShiftMinutes INTEGER NOT NULL DEFAULT 0, serverTimezone TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS channels (
   id INTEGER PRIMARY KEY AUTOINCREMENT, playlistId INTEGER NOT NULL, streamKey TEXT NOT NULL, name TEXT NOT NULL,
   number INTEGER NOT NULL, logo TEXT, groupName TEXT NOT NULL, epgId TEXT NOT NULL DEFAULT '', url TEXT NOT NULL,
   userAgent TEXT, favorite INTEGER NOT NULL DEFAULT 0, favOrder INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
-  sortIndex INTEGER NOT NULL DEFAULT 0);
+  sortIndex INTEGER NOT NULL DEFAULT 0, archiveDays INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ch_pl ON channels(playlistId, sortIndex);
 CREATE INDEX IF NOT EXISTS ch_grp ON channels(playlistId, groupName);
 CREATE INDEX IF NOT EXISTS ch_epg ON channels(playlistId, epgId);
@@ -67,6 +67,15 @@ function open(file) {
   db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000;');
   db.exec(SCHEMA);
+  // Columns added after the first version: existing databases get them here (tables are only ever
+  // added to, so nobody's playlists, favorites or recordings are touched).
+  addColumn('playlists', 'serverTimezone', "TEXT NOT NULL DEFAULT ''");
+  addColumn('channels', 'archiveDays', 'INTEGER NOT NULL DEFAULT 0');
+}
+
+function addColumn(table, column, type) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 }
 
 function prep(sql) {

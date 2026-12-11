@@ -69,6 +69,9 @@ export function SettingsScreen() {
       <SettingRow title="Days of TV guide to keep" value={`${s.epgDays} days`} subtitle="Fewer days = faster updates. Applies at the next guide update." onClick={() => setSetting('epgDays', cycle([2, 3, 4, 5, 7, 10], s.epgDays))} />
 
       <SectionHeader>Playback</SectionHeader>
+      <SettingRow title="Timeshift (pause and rewind live TV)" value={s.timeshiftMinutes > 0 ? `${s.timeshiftMinutes} minutes` : 'Off'}
+        subtitle={s.timeshiftMinutes > 0 ? 'Live TV is kept on this PC\'s disk while you watch, so you can pause, rewind (←) and catch up (→, End for live). Starts again when you change channel.' : 'Pausing live TV works for about a minute only'}
+        onClick={() => { const opts = [30, 60, 15, 0]; setSetting('timeshiftMinutes', opts[(opts.indexOf(s.timeshiftMinutes) + 1) % opts.length]); showToast('Applies from the next channel you tune to'); }} />
       <SettingRow title="Live stream format" value={s.liveFormat === 'ts' ? 'MPEG-TS' : 'HLS'} subtitle="Xtream playlists only. Try the other one if channels stutter or won't start."
         onClick={() => { setSetting('liveFormat', s.liveFormat === 'ts' ? 'm3u8' : 'ts'); showToast('Applies after the next playlist update'); }} />
       <SettingRow title="Up/Down in the player" value={s.invertChannelKeys ? 'Up = next channel' : 'Up = previous channel'} onClick={() => setSetting('invertChannelKeys', !s.invertChannelKeys)} />

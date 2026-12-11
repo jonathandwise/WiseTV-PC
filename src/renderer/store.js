@@ -105,6 +105,24 @@ export async function playVod(item, startMs) {
   return r;
 }
 
+/** Catch-up: plays a past (or the current) program of `channel` from its start. */
+export async function playCatchUp(channel, program, startMs = 0) {
+  try {
+    const r = await call('catchup.play', channel.id, program, startMs);
+    if (r.blocked) setState({ blocked: { ...r.blocked, channel: null, vod: r.item, vodStart: startMs, fullscreen: true } });
+    else if (!isPlayer()) nav.push({ name: 'player' });
+    return r;
+  } catch (e) {
+    showToast(e.message, 6000);
+    return { ok: false };
+  }
+}
+
+/** Catch-up works for this program: on a channel whose provider keeps past programs, already started. */
+export function catchUpAvailable(channel, program, now = Date.now()) {
+  return !!(channel && channel.archiveDays > 0 && program && program.start <= now && program.start >= now - channel.archiveDays * 86400000);
+}
+
 /**
  * Plays the next episode. Goes the same way as any other title, so a recording holding the
  * connection shows the usual message instead of a black screen.

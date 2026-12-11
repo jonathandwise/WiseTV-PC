@@ -2,6 +2,11 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.5.0
+- New: pause and rewind live TV (timeshift). WiseTV keeps the last 30 minutes of the channel you're watching on this PC's disk: pause as long as you like, rewind with ← (Shift+← for 30 seconds), skip ahead with →, and press End or the Live button to jump back to live. A timeline shows how far behind live you are. Change the length or turn it off in Settings > Playback
+- New: catch-up. On channels where your provider keeps past programs (marked ↺ in the guide), open a program's menu for "Watch from the start", or "Catch-up" to pick from the past days' programs. Also in the player's Options
+- The control row under the picture fits smaller windows (icons only, with tooltips)
+
 ## 1.4.0
 - New: Settings > Recording > "Name recordings for Plex". Recordings are saved as Show\Season 01\Show - S01E05 - Title (or Show - 2026-12-10 when the guide has no episode number), so a Plex TV library picks them up. While recording, the file has a temporary name Plex ignores, and it gets its real name when the recording finishes
 - Recording to a network folder (like \\PLEX-PC\Recordings): if that folder can't be reached when a recording starts, or stops answering during one, the recording is saved in Videos\WiseTV instead of being lost

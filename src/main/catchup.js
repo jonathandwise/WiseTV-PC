@@ -1,0 +1,86 @@
+'use strict';
+// Catch-up (Xtream "tv_archive"): watching past programs on channels whose provider keeps them.
+// The provider wants the program's start in its own clock ("YYYY-MM-DD:HH-MM", server time zone),
+// so starts come from its own listings where possible, else are converted with its time zone.
+
+const http = require('./http');
+const log = require('./log');
+
+const DAY = 86400000;
+const cache = new Map(); // `${pid}:${streamId}` -> { at, rows }
+
+/** "2026-12-10 20:00:00" (server time) -> "2026-12-10:20-00". */
+function fromServerText(text) {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(text || '');
+  return m ? `${m[1]}:${m[2]}-${m[3]}` : null;
+}
+
+/** A moment as "YYYY-MM-DD:HH-MM" in time zone `tz` (the server's), or UTC if unknown. */
+function inZone(ms, tz) {
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(new Date(ms));
+  } catch (_) {
+    return inZone(ms, 'UTC');
+  }
+  const g = (t) => (parts.find((p) => p.type === t) || {}).value;
+  return `${g('year')}-${g('month')}-${g('day')}:${g('hour')}-${g('minute')}`;
+}
+
+/** Past programs of a channel that can be watched again, newest first. Cached for 5 minutes. */
+async function programs(api, pid, channel, force = false) {
+  if (!channel || !(channel.archiveDays > 0)) return [];
+  const key = `${pid}:${channel.streamKey}`;
+  const hit = cache.get(key);
+  if (!force && hit && Date.now() - hit.at < 5 * 60000) return hit.rows;
+  const now = Date.now();
+  const oldest = now - channel.archiveDays * DAY;
+  const rows = (await api.listings(channel.streamKey))
+    .filter((r) => r.hasArchive && r.start <= now && r.start >= oldest)
+    .sort((a, b) => b.start - a.start);
+  cache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Can this program be watched from the start through catch-up? */
+function canWatch(channel, program, now = Date.now()) {
+  return !!(channel && channel.archiveDays > 0 && program && program.start <= now && program.start >= now - channel.archiveDays * DAY);
+}
+
+/**
+ * Builds the catch-up address for `program` (start/stop in ms) on `channel`, checking which address
+ * style the server takes. Resolves to the URL, or throws with a plain-language reason.
+ */
+async function urlFor(api, pid, channel, program, timezone, ext = 'ts') {
+  let start = null;
+  try {
+    const rows = await programs(api, pid, channel);
+    const match = rows.find((r) => Math.abs(r.start - program.start) < 90000);
+    if (match) start = fromServerText(match.serverStart);
+  } catch (e) {
+    log.i(`catchup listings failed: ${e.message}`);
+  }
+  if (!start) start = inZone(program.start, timezone);
+  const minutes = Math.max(1, Math.ceil((program.stop - program.start) / 60000));
+  for (const style of ['path', 'php']) {
+    const url = api.catchUpUrl(channel.streamKey, start, minutes, ext, style);
+    try {
+      // A tiny request to see whether the server has it in this style (then closed straight away).
+      const { res, abort } = await http.open(url, { userAgent: api.userAgent, headers: { Range: 'bytes=0-1' }, connectMs: 15000 });
+      const status = res.status;
+      abort();
+      if (status >= 200 && status < 400) {
+        log.i(`catchup channel=${channel.name} start=${start} minutes=${minutes} style=${style}`);
+        return url;
+      }
+      log.i(`catchup style=${style} answered HTTP ${status}`);
+    } catch (e) {
+      log.i(`catchup style=${style} failed: ${e.message}`);
+    }
+  }
+  throw new Error("The provider didn't have this program. It may be older than the channel's catch-up, or not saved.");
+}
+
+module.exports = { programs, canWatch, urlFor, inZone, fromServerText, DAY };

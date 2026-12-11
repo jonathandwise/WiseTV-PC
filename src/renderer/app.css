@@ -322,3 +322,26 @@ body.shape-mode .side-panel { background: var(--bg); }
 .icon-btn.skip { width: 48px; height: 48px; border-radius: 24px; }
 .icon-btn.big.play { width: 60px; height: 60px; border-radius: 30px; background: rgba(255, 255, 255, 0.14); }
 .icon-btn.big.play:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* Catch-up */
+.catchup-mark { color: var(--muted); font-size: 13px; margin-left: 2px; }
+.catchup-list { max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+.catchup-list .section-header { margin-top: 8px; }
+
+/* Timeshift (live TV pause / rewind) */
+.timeshift { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.timeshift-bar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.12); }
+.timeshift-bar .buffered { position: absolute; top: 0; bottom: 0; background: rgba(255,255,255,0.28); border-radius: 3px; }
+.timeshift-bar .pos { position: absolute; top: -4px; width: 4px; height: 14px; border-radius: 2px; background: var(--accent); transform: translateX(-2px); }
+.behind-live { color: var(--warn); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-badge { color: var(--good, #4caf50); font-weight: 600; white-space: nowrap; }
+
+.top-right-badge { position: absolute; top: 18px; right: 22px; padding: 6px 12px; border-radius: 8px; background: rgba(0,0,0,0.6); font-size: 14px; }
+
+/* Narrower windows: the live control row (with the timeshift buttons) keeps every button on screen,
+   showing icons only (each still has its tooltip). */
+@media (max-width: 1300px) {
+  .live-controls .ctl-btn { min-width: 48px; height: 48px; padding: 4px 6px; }
+  .live-controls .ctl-btn span { display: none; }
+  .live-controls .ctl-volume { flex: 0 1 180px; min-width: 100px; }
+}

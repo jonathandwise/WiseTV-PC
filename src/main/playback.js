@@ -33,7 +33,7 @@ let bufferingSince = 0;
 let retryTimer = null;
 let pendingSubs = [];
 let resizeMode = 'fit';
-const props = { pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
+const props = { 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
 
 function emitState() {
   // Throttled: position changes arrive many times a second.
@@ -57,10 +57,49 @@ function state() {
     volume: props.volume,
     mute: props.mute,
     speed: props.speed,
+    timeshift: timeshiftState(),
     hasNext: !!queue[queueIndex + 1],
     nextItem: queue[queueIndex + 1] || null,
     resizeMode,
   };
+}
+
+/**
+ * Live TV timeshift: what's kept to rewind into. { start, end, pos } in ms of the stream's own
+ * clock, and how far behind live the picture is. Null when not watching live with timeshift on.
+ */
+function timeshiftState() {
+  if (!nowPlaying || nowPlaying.type !== 'live' || !(settings.timeshiftMinutes > 0)) return null;
+  const cs = props['demuxer-cache-state'];
+  const ranges = cs && Array.isArray(cs['seekable-ranges']) ? cs['seekable-ranges'] : [];
+  const pos = props['time-pos'];
+  if (!ranges.length || pos == null) return null;
+  const start = Math.min(...ranges.map((r) => r.start));
+  const end = Math.max(...ranges.map((r) => r.end), pos);
+  return { start: start * 1000, end: end * 1000, pos: pos * 1000, behind: Math.max(0, (end - pos) * 1000) };
+}
+
+/** Back to the live picture (end of the timeshift buffer). */
+function toLive() {
+  if (!mpv || !nowPlaying || nowPlaying.type !== 'live') return;
+  const ts = timeshiftState();
+  if (props.pause) mpv.set('pause', false).catch(() => {});
+  if (ts) mpv.command('seek', Math.max(0, ts.end / 1000 - 1.5), 'absolute').catch(() => {});
+}
+
+/**
+ * Sizes the timeshift buffer from the stream's bitrate, so it holds about the chosen minutes
+ * (a 3 Mbps channel needs far less disk than an 8 Mbps one).
+ */
+async function sizeTimeshift(token) {
+  if (!mpv || token !== loadToken || !currentLive) return;
+  const [v, a] = await Promise.all([mpv.get('video-bitrate').catch(() => 0), mpv.get('audio-bitrate').catch(() => 0)]);
+  const bps = (Number(v) || 0) + (Number(a) || 0);
+  if (!(bps > 0) || token !== loadToken) return;
+  const mib = Math.round(Math.min(4096, Math.max(256, (bps / 8) * settings.timeshiftMinutes * 60 * 1.15 / 1048576)));
+  await mpv.set('demuxer-max-back-bytes', `${mib}MiB`).catch(() => {});
+  await mpv.set('demuxer-max-bytes', `${mib}MiB`).catch(() => {});
+  log.i(`timeshift sized ${mib} MiB for ${settings.timeshiftMinutes} min at ${(bps / 1e6).toFixed(1)} Mbps`);
 }
 
 function emitEvent(ev) {
@@ -367,11 +406,17 @@ function start(url, ua, startPos, live, isRetry = false) {
       await mpv.set('user-agent', http.ua(ua));
       await mpv.set('http-header-fields', headers);
       await mpv.set('start', startPos > 0 ? `+${(startPos / 1000).toFixed(1)}` : 'none');
-      // Live: keep latency low; VOD: read ahead more.
-      await mpv.set('cache-secs', live ? 10 : 60);
+      const timeshift = live && settings.timeshiftMinutes > 0;
+      // Live with timeshift: keep reading while paused (up to the chosen minutes), on disk, and keep
+      // what was watched to rewind into. Otherwise: the usual memory buffer.
+      await mpv.set('cache-on-disk', timeshift ? 'yes' : 'no');
+      await mpv.set('demuxer-max-bytes', timeshift ? '2048MiB' : '64MiB');
+      await mpv.set('demuxer-max-back-bytes', timeshift ? '2048MiB' : '48MiB');
+      await mpv.set('cache-secs', timeshift ? settings.timeshiftMinutes * 60 : live ? 10 : 60);
       await mpv.set('pause', false);
       if (token !== loadToken) return;
       await mpv.command('loadfile', url, 'replace');
+      if (timeshift) setTimeout(() => sizeTimeshift(token), 20000);
     } catch (e) {
       log.i(`mpv load failed ${e.message}`);
     }
@@ -475,6 +520,7 @@ function saveProgress({ finished = false, stopping = false }) {
   if (!(dur > 0)) return;
   const pos = finished ? dur : (props['time-pos'] || 0) * 1000;
   const item = src.item;
+  if (item.kind === 'catchup') return; // past TV programs don't go in "Continue watching"
   if (item.plexKey && item.plexServer) {
     const st = stopping || finished ? 'stopped' : props.pause ? 'paused' : 'playing';
     const done = finished || pos >= dur * 0.95;
@@ -497,7 +543,7 @@ function shutdown() {
 }
 
 module.exports = {
-  init, state, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo,
+  init, state, toLive, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo,
   setVolume, toggleMute, setSpeed, setResize, trackOptions, selectTrack, streamInfo, setVideoRect, shutdown,
   get nowPlaying() { return nowPlaying; },
 };

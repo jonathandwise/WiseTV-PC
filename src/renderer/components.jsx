@@ -196,6 +196,7 @@ export function Icon({ name, size = 22 }) {
     case 'rew': return <svg {...p}><path d="M11 6L4 12l7 6zM20 6l-7 6 7 6z" fill="currentColor" stroke="none" /></svg>;
     case 'ff': return <svg {...p}><path d="M13 6l7 6-7 6zM4 6l7 6-7 6z" fill="currentColor" stroke="none" /></svg>;
     case 'next': return <svg {...p}><path d="M5 5l10 7-10 7z" fill="currentColor" /><path d="M19 5v14" /></svg>;
+    case 'live': return <svg {...p}><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /><path d="M7.5 7.5a6.4 6.4 0 000 9M16.5 7.5a6.4 6.4 0 010 9M4.6 4.6a10.5 10.5 0 000 14.8M19.4 4.6a10.5 10.5 0 010 14.8" /></svg>;
     case 'volume': return <svg {...p}><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11" /></svg>;
     case 'mute': return <svg {...p}><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path d="M17 9l5 6M22 9l-5 6" /></svg>;
     case 'star': return <svg {...p}><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" /></svg>;

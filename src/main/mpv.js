@@ -72,6 +72,10 @@ class Mpv extends EventEmitter {
     ];
     if (opts.passthrough) args.push('--audio-spdif=ac3,eac3,dts');
     if (opts.logFile) args.push(`--log-file=${opts.logFile}`);
+    if (opts.cacheDir) {
+      try { fs.rmSync(opts.cacheDir, { recursive: true, force: true }); fs.mkdirSync(opts.cacheDir, { recursive: true }); } catch (_) { /* ignore */ }
+      args.push(`--demuxer-cache-dir=${opts.cacheDir}`);
+    }
     if (opts.inputConf) {
       // Mouse over the picture reaches mpv's window, not the interface: pass it on.
       fs.writeFileSync(opts.inputConf, [

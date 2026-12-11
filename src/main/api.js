@@ -3,6 +3,7 @@
 const db = require('./db');
 const settings = require('./settings');
 const playlists = require('./playlists');
+const catchup = require('./catchup');
 const sync = require('./sync');
 const plex = require('./plex');
 const connections = require('./connections');
@@ -262,6 +263,34 @@ const handlers = {
     };
   },
   'vod.series': (pid, seriesId) => ({ series: db.get('SELECT * FROM series WHERE playlistId = ? AND seriesId = ? ORDER BY gen DESC LIMIT 1', pid, seriesId), playlist: playlist(pid) }),
+  // ---- catch-up (past programs on channels whose provider keeps them)
+  'catchup.programs': async (channelId, force) => {
+    const ch = db.get('SELECT * FROM channels WHERE id = ?', channelId);
+    const pl = ch && playlist(ch.playlistId);
+    if (!ch || !pl || pl.type !== 'xtream' || !(ch.archiveDays > 0)) return [];
+    return catchup.programs(playlists.xtream(pl), pl.id, ch, !!force);
+  },
+  /** Plays `program` ({ title, start, stop, ... }) of channel `channelId` from the start (or `startMs` in). */
+  'catchup.play': async (channelId, program, startMs) => {
+    const ch = db.get('SELECT * FROM channels WHERE id = ?', channelId);
+    const pl = ch && playlist(ch.playlistId);
+    if (!ch || !pl || pl.type !== 'xtream') throw new Error('Catch-up works with Xtream playlists only');
+    if (!catchup.canWatch(ch, program)) throw new Error(`${ch.name} keeps past programs for ${ch.archiveDays || 0} day(s) only`);
+    // The provider allows one connection: stop what's playing before asking it for the program.
+    playback.stop();
+    const api = playlists.xtream(pl);
+    const ext = settings.liveFormat === 'm3u8' ? 'm3u8' : 'ts';
+    const url = await catchup.urlFor(api, pl.id, ch, program, pl.serverTimezone, ext);
+    const when = new Date(program.start);
+    const item = {
+      key: `catchup:${ch.id}:${program.start}`, playlistId: pl.id, kind: 'catchup', refId: String(program.start),
+      title: program.title, subtitle: `${ch.name} · ${when.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
+      url, poster: ch.logo || null, userAgent: pl.userAgent || null, channelId: ch.id, durationHint: program.stop - program.start,
+    };
+    playback.setQueue([item], 0);
+    return { ...playback.playVod(item, startMs || 0), item };
+  },
+
   'vod.seriesInfo': async (pid, seriesId) => {
     const pl = playlist(pid);
     const s = db.get('SELECT * FROM series WHERE playlistId = ? AND seriesId = ? ORDER BY gen DESC LIMIT 1', pid, seriesId);
@@ -352,6 +381,7 @@ const handlers = {
   'player.togglePause': () => { playback.togglePause(); return true; },
   'player.seekBy': (ms) => { playback.seekBy(ms); return true; },
   'player.seekTo': (ms) => { playback.seekTo(ms); return true; },
+  'player.toLive': () => { playback.toLive(); return true; },
   'player.setVolume': (v) => { playback.setVolume(v); return true; },
   'player.toggleMute': () => { playback.toggleMute(); return true; },
   'player.setSpeed': (v) => { playback.setSpeed(v); return true; },

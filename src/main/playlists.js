@@ -103,7 +103,7 @@ function replaceChannels(pid, channels, groups) {
     const cols = (c) => ({
       playlistId: c.playlistId, streamKey: c.streamKey, name: c.name, number: c.number, logo: c.logo ?? null,
       groupName: c.groupName, epgId: c.epgId || '', url: c.url, userAgent: c.userAgent ?? null, favorite: c.favorite ? 1 : 0,
-      favOrder: c.favOrder || 0, hidden: c.hidden ? 1 : 0, sortIndex: c.sortIndex,
+      favOrder: c.favOrder || 0, hidden: c.hidden ? 1 : 0, sortIndex: c.sortIndex, archiveDays: c.archiveDays || 0,
     });
     if (withId.length) db.insertMany('channels', withId.map((c) => ({ id: c.id, ...cols(c) })), 'INSERT OR REPLACE');
     if (without.length) db.insertMany('channels', without.map(cols));
@@ -137,7 +137,8 @@ async function syncXtream(pl, progress) {
   const api = xtream(pl);
   progress(`Signing in to ${pl.name}…`);
   const auth = await api.authenticate();
-  db.run('UPDATE playlists SET maxConnections = ?, expiresAt = ?, status = ? WHERE id = ?', auth.maxConnections, auth.expiresAt, auth.status, pl.id);
+  db.run('UPDATE playlists SET maxConnections = ?, expiresAt = ?, status = ?, serverTimezone = ? WHERE id = ?',
+    auth.maxConnections, auth.expiresAt, auth.status, auth.timezone || '', pl.id);
 
   progress('Loading channels…');
   const liveCats = await api.categories('get_live_categories');
@@ -157,6 +158,8 @@ async function syncXtream(pl, progress) {
       epgId: m.epg_channel_id ? String(m.epg_channel_id).trim().toLowerCase() : '',
       url: api.liveUrl(sid, ext),
       userAgent: pl.userAgent || null,
+      // Catch-up: the provider keeps this many days of past programs (0 = none).
+      archiveDays: String(m.tv_archive) === '1' ? Math.max(1, parseInt(m.tv_archive_duration, 10) || 1) : 0,
     });
   });
   const groupOrder = [...new Set(liveCats.map((c) => c.name).concat([...builder.groups]))].filter((g) => builder.groups.has(g));

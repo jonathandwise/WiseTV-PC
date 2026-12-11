@@ -12,7 +12,7 @@ import { VodBrowser, MovieDetail, SeriesDetail, PlexMovie, PlexShow } from './vo
 import { RecordingsScreen } from './recordings';
 import { SearchScreen } from './search';
 import { SettingsScreen, PlaylistsScreen, ManageGroupsScreen, HiddenChannelsScreen, AddPlaylistScreen } from './settings';
-import { ProgramDialog, BlockedDialog, TookOverDialog, UpdateDialog } from './dialogs';
+import { ProgramDialog, CatchUpDialog, BlockedDialog, TookOverDialog, UpdateDialog } from './dialogs';
 
 const SECTIONS = [
   ['guide', 'TV Guide'],
@@ -97,6 +97,7 @@ function SubHeader({ s }) {
 function goBack() {
   const st = getState();
   if (st.programMenu) { setState({ programMenu: null }); return; }
+  if (st.catchUp) { setState({ catchUp: null }); return; }
   const cur = current();
   if (cur.name === 'addPlaylist' && cur.firstRun) return;
   if (cur.name === 'player' && st.fullscreen) {
@@ -167,6 +168,7 @@ function App() {
       </div>
       {st.toast ? <div class="toast ov">{st.toast}</div> : null}
       {st.programMenu ? <ProgramDialog menu={st.programMenu} onDismiss={() => setState({ programMenu: null })} /> : null}
+      {st.catchUp ? <CatchUpDialog channel={st.catchUp.channel} onDismiss={() => setState({ catchUp: null })} /> : null}
       {st.blocked ? <BlockedDialog b={st.blocked} /> : null}
       {st.tookOver ? <TookOverDialog t={st.tookOver} /> : null}
       {showUpdate(st, isPlayer) ? <UpdateDialog u={st.update} /> : null}
@@ -175,7 +177,7 @@ function App() {
 }
 
 (async () => {
-  window.__wt = { getState, nav };
+  window.__wt = { getState, setState, nav };
   setBackHandler(goBack);
   installKeys(globalKeys);
   render(<App />, document.getElementById('app'));

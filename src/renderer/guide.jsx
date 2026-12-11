@@ -498,6 +498,7 @@ function EpgGrid({ channels, playingId, rec, now, active, onChange, onExitLeft }
           <span class={`ch-name ell ${isPlaying ? 'playing' : ''}`}>{ch.name}</span>
           {rec.recordingNowUrls.has(ch.url) ? <RecDot size={8} /> : null}
           {isFavorite(ch) ? <span class="fav">★</span> : null}
+          {ch.archiveDays > 0 ? <span class="catchup-mark" title={`Catch-up: past ${ch.archiveDays} day${ch.archiveDays === 1 ? '' : 's'}`}>↺</span> : null}
         </div>
         <div class="prog-area">
           {progsIn.length === 0 ? (

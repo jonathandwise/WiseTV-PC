@@ -383,6 +383,8 @@ async function startMpv() {
       volume: settings.volume,
       passthrough: settings.audioPassthrough,
       logFile: path.join(app.getPath('userData'), 'mpv.log'),
+      // Timeshift keeps live TV on disk here while it plays (mpv deletes it when the channel changes).
+      cacheDir: path.join(app.getPath('userData'), 'timeshift'),
       inputConf: path.join(app.getPath('userData'), 'mpv-input.conf'),
     });
   } catch (e) {

@@ -9,6 +9,7 @@ const DEFAULTS = {
   lastChannelId: 0,
   lastGroup: '__all__',
   liveFormat: 'ts', // "ts" or "m3u8" for Xtream live streams
+  timeshiftMinutes: 30, // pause/rewind live TV this far (kept on disk); 0 = off
   epgDays: 4,
   refreshHours: 12,
   padBefore: 1,

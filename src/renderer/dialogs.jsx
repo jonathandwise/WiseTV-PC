@@ -1,8 +1,8 @@
 // App-wide dialogs: programme options, "a recording is using your connection", "recording started".
 import { useEffect, useState } from 'preact/hooks';
 import { call, win, useQuery, Fmt } from './lib';
-import { useStore, setState, getState, tune, playVod, toggleFavorite, isFavorite, showToast, stopRecordingThen, retryBlocked, watchRecordingChannel, current, nav } from './store';
-import { Dialog, DialogTitle, MenuRow, ProgressLine } from './components';
+import { useStore, setState, getState, tune, playVod, toggleFavorite, isFavorite, showToast, stopRecordingThen, retryBlocked, watchRecordingChannel, current, nav, playCatchUp, catchUpAvailable } from './store';
+import { Dialog, DialogTitle, MenuRow, ProgressLine, Spinner } from './components';
 
 export function ProgramDialog({ menu, onDismiss }) {
   const ch = menu.channel;
@@ -30,6 +30,13 @@ export function ProgramDialog({ menu, onDismiss }) {
 
   const actions = [];
   if (airing) actions.push({ label: 'Watch now', onClick: () => { onDismiss(); tune(ch, true); } });
+  if (catchUpAvailable(ch, p, now)) {
+    actions.push({
+      label: finished ? 'Watch (catch-up)' : 'Watch from the start',
+      detail: finished ? 'from the provider\'s archive' : 'catch-up',
+      onClick: () => { onDismiss(); playCatchUp(ch, p); },
+    });
+  }
   if (!finished && !loading) {
     if (existing && existing.status === 'recording') actions.push({ label: 'Stop recording', danger: true, onClick: () => act(async () => { await call('rec.stop', existing.id); return 'Recording stopped'; }) });
     else if (existing) actions.push({ label: 'Cancel recording', danger: true, onClick: () => act(async () => { await call('rec.cancel', existing.id); return 'Recording canceled'; }) });
@@ -42,6 +49,9 @@ export function ProgramDialog({ menu, onDismiss }) {
   if (p && !loading) {
     if (rule) actions.push({ label: 'Stop recording this series', danger: true, onClick: () => act(async () => { await call('rec.deleteRule', rule.id); return 'Series recording removed'; }) });
     else if (!finished) actions.push({ label: 'Record series', detail: 'every airing on this channel', onClick: () => act(() => call('rec.addSeriesRule', ch, p)) });
+  }
+  if (ch.archiveDays > 0) {
+    actions.push({ label: 'Catch-up', detail: `past ${ch.archiveDays} day${ch.archiveDays === 1 ? '' : 's'} on this channel`, onClick: () => { onDismiss(); setState({ catchUp: { channel: ch } }); } });
   }
   if (ch.id > 0) {
     actions.push({ label: isFavorite(ch) ? 'Remove from favorites' : 'Add to favorites', detail: 'or press Space in the guide', onClick: () => { onDismiss(); toggleFavorite(ch); } });
@@ -57,6 +67,34 @@ export function ProgramDialog({ menu, onDismiss }) {
       {p && p.description ? <div class="dim clamp5">{p.description}</div> : null}
       <div class="mt6" />
       {actions.map((a, i) => <MenuRow key={a.label} text={a.label} detail={a.detail} danger={a.danger} autoFocus={i === 0} onClick={a.onClick} />)}
+    </Dialog>
+  );
+}
+
+/** Past programs of a channel that can be watched again (catch-up), newest first, by day. */
+export function CatchUpDialog({ channel: ch, onDismiss }) {
+  const q = useQuery(() => call('catchup.programs', ch.id), [ch.id]);
+  const rows = q.data || [];
+  const items = [];
+  let lastDay = null;
+  for (const p of rows) {
+    const day = Fmt.day(p.start);
+    if (day !== lastDay) { items.push({ header: day }); lastDay = day; }
+    items.push({ p });
+  }
+  return (
+    <Dialog onDismiss={onDismiss} wide>
+      <DialogTitle title={`Catch-up · ${ch.name}`} subtitle={`Past programs your provider keeps (${ch.archiveDays} day${ch.archiveDays === 1 ? '' : 's'}). Enter plays from the start.`} />
+      <div class="catchup-list">
+        {q.error ? <div class="warn">{q.error.message}</div> : null}
+        {!q.data && !q.error ? <Spinner text="Asking your provider" /> : null}
+        {q.data && !rows.length ? <div class="dim">Your provider has no past programs for this channel right now.</div> : null}
+        {items.map((it, i) => (it.header
+          ? <div class="section-header muted" key={`h${it.header}`}>{it.header}</div>
+          : <MenuRow key={it.p.start} text={`${Fmt.time(it.p.start)}   ${it.p.title}`} detail={it.p.stop > Date.now() ? 'on now' : `${Math.round((it.p.stop - it.p.start) / 60000)} min`}
+              autoFocus={i === 1} onClick={() => { onDismiss(); playCatchUp(ch, it.p); }} />))}
+      </div>
+      <MenuRow text="Close" onClick={onDismiss} />
     </Dialog>
   );
 }
