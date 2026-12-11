@@ -2,6 +2,11 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.4.0
+- New: Settings > Recording > "Name recordings for Plex". Recordings are saved as Show\Season 01\Show - S01E05 - Title (or Show - 2026-12-10 when the guide has no episode number), so a Plex TV library picks them up. While recording, the file has a temporary name Plex ignores, and it gets its real name when the recording finishes
+- Recording to a network folder (like \\PLEX-PC\Recordings): if that folder can't be reached when a recording starts, or stops answering during one, the recording is saved in Videos\WiseTV instead of being lost
+- WiseTV no longer freezes for a moment when the recordings folder is on a computer that's switched off
+
 ## 1.3.0
 - Search shows channels, the TV guide, movies and series straight away; Plex results follow (a slow or offline Plex server no longer holds everything up, and gives up after 12 seconds)
 - Adding or editing an Xtream playlist is more forgiving: if the address doesn't work as typed, WiseTV also tries it with http/https swapped and with just the server name. Clearer messages when the server can't be reached

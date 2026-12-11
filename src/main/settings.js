@@ -17,7 +17,8 @@ const DEFAULTS = {
   invertChannelKeys: false,
   autoplayLast: true,
   resizeMode: 'fit', // fit | zoom | stretch
-  recordingRoot: '', // '' = Videos\WiseTV
+  recordingRoot: '', // '' = Videos\WiseTV; can be a network folder (\\server\share)
+  plexNames: false, // Show/Season 01/Show - S01E05 - Title, for a folder that's a Plex library
   audioPassthrough: false,
   hwdec: true,
   volume: 100,

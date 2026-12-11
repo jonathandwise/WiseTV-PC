@@ -85,6 +85,9 @@ export function SettingsScreen() {
           if (dir) setSetting('recordingRoot', dir);
         }} />
       {s.recordingRoot ? <SettingRow title="Use the standard folder again" subtitle="Videos\\WiseTV" onClick={() => setSetting('recordingRoot', '')} /> : null}
+      <SettingRow title="Name recordings for Plex" value={s.plexNames ? 'On' : 'Off'}
+        subtitle={s.plexNames ? 'Show\\Season 01\\Show - S01E05 - Title (or Show - 2026-12-10 when the guide has no episode number). Use with a folder that is a Plex TV library, on this PC or a network folder like \\\\PLEX-PC\\Recordings.' : 'Date, time and title, all in one folder'}
+        onClick={() => setSetting('plexNames', !s.plexNames)} />
       <SettingRow title="Start recordings early by" value={`${s.padBefore} min`} onClick={() => setSetting('padBefore', cycle([0, 1, 2, 5, 10], s.padBefore))} />
       <SettingRow title="Keep recording after the end by" value={`${s.padAfter} min`} subtitle="Covers shows that run late" onClick={() => setSetting('padAfter', cycle([0, 2, 5, 10, 15, 30], s.padAfter))} />
       <SettingRow title="Connection limit" value={s.connectionLimit === 0 ? `Provider (${provider.data || 1})` : String(s.connectionLimit)} subtitle="How many streams can play or record at once"

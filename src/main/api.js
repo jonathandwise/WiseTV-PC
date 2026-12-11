@@ -376,9 +376,11 @@ const handlers = {
     return { all, conflicts: recordings.conflicts(all) };
   },
   'rec.rules': () => db.all('SELECT * FROM rules ORDER BY title COLLATE NOCASE'),
-  'rec.storage': () => {
-    const dir = storage.recordingsDir();
-    return { dir, free: storage.freeBytes(dir), minFree: storage.MIN_FREE_BYTES, hdPerHour: storage.HD_BYTES_PER_HOUR, isDefault: !settings.recordingRoot };
+  // Asynchronous, so a network folder whose PC is off can't freeze the window.
+  'rec.storage': async () => {
+    const dir = settings.recordingRoot || storage.recordingsDir();
+    const free = await storage.freeBytesAsync(dir);
+    return { dir, free, minFree: storage.MIN_FREE_BYTES, hdPerHour: storage.HD_BYTES_PER_HOUR, isDefault: !settings.recordingRoot };
   },
   'rec.record': (ch, p, minutes) => recordings.record(ch, p, minutes),
   'rec.stop': (id) => { recordings.stop(id); return true; },

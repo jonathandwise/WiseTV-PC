@@ -10,6 +10,8 @@ const hls = require('./hls');
 const relay = require('./relay');
 const connections = require('./connections');
 const storage = require('./storage');
+const settings = require('./settings');
+const plexNames = require('./plexnames');
 const log = require('./log');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,9 +54,19 @@ class Recorder {
     }
     this.stopAt = rec0.stop;
     this.file = rec0.filePath && fs.existsSync(rec0.filePath) ? rec0.filePath : null;
-    this.dir = this.file ? path.dirname(this.file) : storage.recordingsDir();
+    this.dir = this.file ? path.dirname(this.file) : (settings.recordingRoot || storage.recordingsDir());
     this.fileBase = storage.fileBase(rec0);
-    if (storage.freeBytes(this.dir) < storage.MIN_FREE_BYTES) {
+    this.info = rec0;
+    this.destNote = null;
+    this.firstPart = null;
+    if (!this.file && settings.recordingRoot && !(await storage.writable(this.dir))) {
+      // The chosen folder (a network folder whose PC is off, say) can't be used: record locally instead.
+      this.destNote = `Saved in Videos\\WiseTV: couldn't save in ${settings.recordingRoot}.`;
+      log.i(`rec folder unavailable id=${this.id} dir=${this.dir}`);
+      this.dir = storage.defaultDir();
+      fs.mkdirSync(this.dir, { recursive: true });
+    }
+    if (await storage.freeBytesAsync(this.dir) < storage.MIN_FREE_BYTES) {
       this.setStatus('failed', 'Not enough free space to record');
       return;
     }
@@ -74,10 +86,20 @@ class Recorder {
     log.i(`rec start id=${this.id} title=${rec.title} channel=${rec.channelName}`);
 
     this.hub = relay.hubFor(this.id);
+    let ticks = 0;
+    let checking = false;
     const ticker = setInterval(() => {
       db.run('UPDATE recordings SET filePath = ?, bytes = ? WHERE id = ?', this.file, this.bytes, this.id);
       db.changed('recordings');
-      if (storage.freeBytes(this.dir) < storage.MIN_FREE_BYTES) this.requestStop('Stopped early: the disk is full');
+      // Free space: every 3 s on this PC, every minute in a network folder; never blocking the window.
+      if (checking || (storage.isNetworkDir(this.dir) && ++ticks % 20 !== 0)) return;
+      checking = true;
+      storage.freeBytesAsync(this.dir).then((free) => {
+        checking = false;
+        if (free < storage.MIN_FREE_BYTES) {
+          this.requestStop(storage.isNetworkDir(this.dir) ? 'Stopped early: the network folder is full' : 'Stopped early: the disk is full');
+        }
+      });
     }, 3000);
     let lastError = null;
     try {
@@ -224,12 +246,51 @@ class Recorder {
 
   write(ext, buf, publish = true) {
     if (this.fd == null) {
-      if (!this.file) this.file = path.join(this.dir, this.fileBase + ext);
+      if (!this.file) this.file = this.newFile(this.dir, ext);
       this.fd = fs.openSync(this.file, 'a');
     }
-    fs.writeSync(this.fd, buf);
+    try {
+      fs.writeSync(this.fd, buf);
+    } catch (e) {
+      this.recoverWrite(ext, buf, e);
+    }
     if (publish && this.hub) this.hub.publish(buf);
     this.bytes += buf.length;
+  }
+
+  /** Where a new recording file goes: Plex-style (under a temporary .partial name) or the usual name. */
+  newFile(dir, ext) {
+    if (!settings.plexNames) return path.join(dir, this.fileBase + ext);
+    const n = plexNames.forRecording(this.info.title, this.info.subtitle, this.info.programStart);
+    const folder = path.join(dir, ...n.folders);
+    fs.mkdirSync(folder, { recursive: true });
+    return plexNames.partialPath(path.join(folder, n.base + ext), this.id);
+  }
+
+  /**
+   * A write failed (a network folder dropped out, say). Tries the same file again; if that fails too,
+   * the rest of the recording goes to Videos\WiseTV so it isn't lost.
+   */
+  recoverWrite(ext, buf, err) {
+    try { fs.closeSync(this.fd); } catch (_) { /* ignore */ }
+    this.fd = null;
+    try {
+      this.fd = fs.openSync(this.file, 'a');
+      fs.writeSync(this.fd, buf);
+      return;
+    } catch (_) { /* fall through */ }
+    if (this.fd != null) { try { fs.closeSync(this.fd); } catch (_) { /* ignore */ } this.fd = null; }
+    const local = storage.defaultDir();
+    if (path.resolve(path.dirname(this.file)).toLowerCase().startsWith(path.resolve(local).toLowerCase())) throw err;
+    log.i(`rec folder lost id=${this.id}: ${err.message}`);
+    const when = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    this.destNote = `The folder stopped answering at ${when}; the rest was saved in Videos\\WiseTV.`;
+    this.firstPart = this.file;
+    fs.mkdirSync(local, { recursive: true });
+    this.dir = local;
+    this.file = path.join(local, `${this.fileBase} (continued)${ext}`);
+    this.fd = fs.openSync(this.file, 'a');
+    fs.writeSync(this.fd, buf);
   }
 
   async pause(ms) {
@@ -237,9 +298,15 @@ class Recorder {
     while (!this.done() && Date.now() < end) await sleep(200);
   }
 
-  async finish(note) {
+  async finish(note0) {
     const cur = db.get('SELECT * FROM recordings WHERE id = ?', this.id);
     if (!cur) return;
+    const note = [this.destNote, note0].filter(Boolean).join(' ') || null;
+    // Finished: give Plex-style files their final name (Plex ignores the .partial name until then).
+    if (this.firstPart && plexNames.isPartial(this.firstPart)) storage.renameToFree(this.firstPart, plexNames.finalPath(this.firstPart));
+    if (this.file && plexNames.isPartial(this.file) && fs.existsSync(this.file) && fs.statSync(this.file).size > 0) {
+      this.file = storage.renameToFree(this.file, plexNames.finalPath(this.file));
+    }
     const f = this.file;
     const size = f && fs.existsSync(f) ? fs.statSync(f).size : 0;
     if (size > 0) {

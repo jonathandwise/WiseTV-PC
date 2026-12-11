@@ -27,6 +27,53 @@ function freeBytes(dir = recordingsDir()) {
   }
 }
 
+/**
+ * True if WiseTV can save in this folder (it exists or can be made, and a file can be written).
+ * A network folder (\\server\share) whose PC is off fails here. Asynchronous: Windows can take a
+ * while to give up on an unreachable network folder, and the window mustn't freeze meanwhile.
+ */
+async function writable(dir) {
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    const probe = path.join(dir, `.wisetv-check-${process.pid}`);
+    await fs.promises.writeFile(probe, 'WiseTV');
+    await fs.promises.unlink(probe);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Free space without blocking (see writable). Resolves to MAX_SAFE_INTEGER if it can't tell. */
+async function freeBytesAsync(dir) {
+  try {
+    const s = await fs.promises.statfs(dir);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch (_) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
+/** A network folder: \\server\share or //server/share. */
+const isNetworkDir = (dir) => /^(\\\\|\/\/)/.test(dir || '');
+
+/**
+ * Renames a finished recording to its final name, or "name (2).ts" etc. if that's taken.
+ * Returns the path it ended up at (the old one if renaming failed).
+ */
+function renameToFree(from, to) {
+  const ext = path.extname(to);
+  const stem = to.slice(0, to.length - ext.length);
+  let target = to;
+  for (let n = 2; fs.existsSync(target); n++) target = `${stem} (${n})${ext}`;
+  try {
+    fs.renameSync(from, target);
+    return target;
+  } catch (_) {
+    return from;
+  }
+}
+
 /** File name without extension; the recorder adds .ts or .mp4 once it knows the stream format. */
 function fileBase(rec) {
   const d = new Date(rec.programStart);
@@ -36,4 +83,6 @@ function fileBase(rec) {
   return `${ts}_${safe}_${rec.id}`;
 }
 
-module.exports = { MIN_FREE_BYTES, HD_BYTES_PER_HOUR, defaultDir, recordingsDir, freeBytes, fileBase };
+module.exports = {
+  MIN_FREE_BYTES, HD_BYTES_PER_HOUR, defaultDir, recordingsDir, freeBytes, freeBytesAsync, fileBase, writable, renameToFree, isNetworkDir,
+};

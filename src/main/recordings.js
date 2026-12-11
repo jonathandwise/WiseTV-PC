@@ -6,6 +6,7 @@ const bus = require('./bus');
 const settings = require('./settings');
 const connections = require('./connections');
 const storage = require('./storage');
+const plexNames = require('./plexnames');
 const log = require('./log');
 const Recorder = require('./recorder');
 
@@ -102,7 +103,10 @@ function rescheduleAll() {
     if (rec.stop > now) startNow(rec.id);
     else {
       const size = rec.filePath && fs.existsSync(rec.filePath) ? fs.statSync(rec.filePath).size : 0;
-      if (size > 0) db.run('UPDATE recordings SET status = ?, bytes = ?, note = ? WHERE id = ?', 'completed', size, 'Interrupted (WiseTV was closed)', rec.id);
+      if (size > 0) {
+        const file = plexNames.isPartial(rec.filePath) ? storage.renameToFree(rec.filePath, plexNames.finalPath(rec.filePath)) : rec.filePath;
+        db.run('UPDATE recordings SET status = ?, filePath = ?, bytes = ?, note = ? WHERE id = ?', 'completed', file, size, 'Interrupted (WiseTV was closed)', rec.id);
+      }
       else db.run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', 'failed', 'Interrupted before any video was saved', rec.id);
     }
   }
@@ -168,10 +172,10 @@ function hasConflict(rec) {
 }
 
 /** Records `p`, or the next `minutes` of the channel when it has no guide entry. */
-function record(ch, p, minutes = 60) {
+async function record(ch, p, minutes = 60) {
   const now = Date.now();
   if (p && p.stop <= now) return 'That program has already finished';
-  if (storage.freeBytes() < storage.MIN_FREE_BYTES) return 'Not enough free space to record';
+  if (await storage.freeBytesAsync(settings.recordingRoot || storage.recordingsDir()) < storage.MIN_FREE_BYTES) return 'Not enough free space to record';
   if (p) {
     const existing = db.get('SELECT * FROM recordings WHERE playlistId = ? AND epgKey = ? AND programStart = ? LIMIT 1', ch.playlistId, p.epgKey, p.start);
     if (existing) {
@@ -206,7 +210,10 @@ function stop(id) {
   const rec = db.get('SELECT * FROM recordings WHERE id = ?', id);
   if (!rec) return;
   const size = rec.filePath && fs.existsSync(rec.filePath) ? fs.statSync(rec.filePath).size : 0;
-  if (size > 0) db.run('UPDATE recordings SET status = ?, bytes = ? WHERE id = ?', 'completed', size, id);
+  if (size > 0) {
+    const file = plexNames.isPartial(rec.filePath) ? storage.renameToFree(rec.filePath, plexNames.finalPath(rec.filePath)) : rec.filePath;
+    db.run('UPDATE recordings SET status = ?, filePath = ?, bytes = ? WHERE id = ?', 'completed', file, size, id);
+  }
   else db.run('UPDATE recordings SET status = ?, error = ? WHERE id = ?', 'failed', 'Stopped before any video was saved', id);
   db.changed('recordings');
 }
