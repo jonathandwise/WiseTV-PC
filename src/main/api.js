@@ -272,6 +272,12 @@ const handlers = {
   },
   /** Plays `program` ({ title, start, stop, ... }) of channel `channelId` from the start (or `startMs` in). */
   'catchup.play': async (channelId, program, startMs) => {
+    playback.setCatchUpJumper(async (item, minute) => {
+      const c = db.get('SELECT * FROM channels WHERE id = ?', item.channelId);
+      const p = c && playlist(c.playlistId);
+      if (!c || !p) throw new Error('This channel is no longer in your playlists');
+      return catchup.urlFor(playlists.xtream(p), p.id, c, item.program, p.serverTimezone, item.ext, minute);
+    });
     const ch = db.get('SELECT * FROM channels WHERE id = ?', channelId);
     const pl = ch && playlist(ch.playlistId);
     if (!ch || !pl || pl.type !== 'xtream') throw new Error('Catch-up works with Xtream playlists only');
@@ -286,6 +292,7 @@ const handlers = {
       key: `catchup:${ch.id}:${program.start}`, playlistId: pl.id, kind: 'catchup', refId: String(program.start),
       title: program.title, subtitle: `${ch.name} · ${when.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
       url, poster: ch.logo || null, userAgent: pl.userAgent || null, channelId: ch.id, durationHint: program.stop - program.start,
+      program, ext,
     };
     playback.setQueue([item], 0);
     return { ...playback.playVod(item, startMs || 0), item };

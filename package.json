@@ -1,6 +1,6 @@
 {
   "name": "wisetv",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "WiseTV for Windows",
   "main": "src/main/main.js",
   "scripts": {

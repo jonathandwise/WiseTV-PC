@@ -55,7 +55,22 @@ function canWatch(channel, program, now = Date.now()) {
  * Builds the catch-up address for `program` (start/stop in ms) on `channel`, checking which address
  * style the server takes. Resolves to the URL, or throws with a plain-language reason.
  */
-async function urlFor(api, pid, channel, program, timezone, ext = 'ts') {
+/** "YYYY-MM-DD:HH-MM" moved on by `minutes` (plain clock arithmetic in the server's own time). */
+function shift(text, minutes) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}):(\d{2})-(\d{2})$/.exec(text || '');
+  if (!m) return text;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) + minutes * 60000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}:${p(d.getUTCHours())}-${p(d.getUTCMinutes())}`;
+}
+
+const styles = new Map(); // playlist id -> address style the server takes ('path' | 'php')
+
+/**
+ * The catch-up address for `program`, from `offsetMinutes` in (a jump: providers send programs as
+ * streams that can't be jumped in, so a later start is asked for instead).
+ */
+async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMinutes = 0) {
   let start = null;
   try {
     const rows = await programs(api, pid, channel);
@@ -65,7 +80,16 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts') {
     log.i(`catchup listings failed: ${e.message}`);
   }
   if (!start) start = inZone(program.start, timezone);
-  const minutes = Math.max(1, Math.ceil((program.stop - program.start) / 60000));
+  const total = Math.max(1, Math.ceil((program.stop - program.start) / 60000));
+  const offset = Math.max(0, Math.min(total - 1, offsetMinutes | 0));
+  if (offset > 0) start = shift(start, offset);
+  const minutes = total - offset;
+  if (offset > 0 && styles.has(pid)) {
+    // Known style: no test request (a provider allowing one connection may refuse it for a moment
+    // after the previous stream closed; the player's retries cover that).
+    log.i(`catchup channel=${channel.name} start=${start} minutes=${minutes} style=${styles.get(pid)} jump=${offset}min`);
+    return api.catchUpUrl(channel.streamKey, start, minutes, ext, styles.get(pid));
+  }
   for (const style of ['path', 'php']) {
     const url = api.catchUpUrl(channel.streamKey, start, minutes, ext, style);
     try {
@@ -74,6 +98,7 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts') {
       const status = res.status;
       abort();
       if (status >= 200 && status < 400) {
+        styles.set(pid, style);
         log.i(`catchup channel=${channel.name} start=${start} minutes=${minutes} style=${style}`);
         return url;
       }
@@ -85,4 +110,4 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts') {
   throw new Error("The provider didn't have this program. It may be older than the channel's catch-up, or not saved.");
 }
 
-module.exports = { programs, canWatch, urlFor, inZone, fromServerText, DAY };
+module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, DAY };

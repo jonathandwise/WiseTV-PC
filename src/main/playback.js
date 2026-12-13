@@ -33,7 +33,7 @@ let bufferingSince = 0;
 let retryTimer = null;
 let pendingSubs = [];
 let resizeMode = 'fit';
-const props = { 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
+const props = { seekable: false, 'partially-seekable': false, 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
 
 function emitState() {
   // Throttled: position changes arrive many times a second.
@@ -52,8 +52,8 @@ function state() {
     previousChannel,
     paused: !!props.pause,
     buffering,
-    position: (props['time-pos'] || 0) * 1000,
-    duration: (props.duration || 0) * 1000,
+    position: positionMs(),
+    duration: durationMs(),
     volume: props.volume,
     mute: props.mute,
     speed: props.speed,
@@ -221,7 +221,8 @@ function playVod(item, startMs) {
   if (idx >= 0) queueIndex = idx;
   nowPlaying = { type: 'vod', item };
   log.i(`play kind=${item.kind} title=${item.title} [${item.subtitle || ''}] from=${Math.round(startMs / 1000)}s`);
-  start(item.url, item.userAgent, startMs, false);
+  catchUpOffsetMs = 0;
+  start(item.url, item.userAgent, item.kind === 'catchup' ? 0 : startMs, false);
   startProgressSaver();
   emitState();
   return { ok: true };
@@ -284,14 +285,55 @@ function togglePause() {
   mpv.set('pause', !props.pause).catch(() => {});
 }
 
-function seekBy(ms) {
-  if (!mpv || !nowPlaying) return;
-  mpv.command('seek', ms / 1000, 'relative').catch(() => {});
+// ---------------------------------------------------------------- catch-up
+// Providers send a past program as a stream that can't be jumped in, so a jump asks the provider for
+// the program from a later minute (forward: the next whole minute, back: the one before).
+let catchUpOffsetMs = 0; // where the current catch-up stream starts within its program
+let catchUpJumper = null; // async (item, minute) -> url, set by api.js
+function setCatchUpJumper(fn) { catchUpJumper = fn; }
+function catchUpItem() { return nowPlaying && nowPlaying.type === 'vod' && nowPlaying.item.kind === 'catchup' ? nowPlaying.item : null; }
+function positionMs() { return (catchUpItem() ? catchUpOffsetMs : 0) + (props['time-pos'] || 0) * 1000; }
+function durationMs() { const c = catchUpItem(); return c && c.durationHint > 0 ? c.durationHint : (props.duration || 0) * 1000; }
+
+function jumpCatchUp(targetMs, forward) {
+  const item = catchUpItem();
+  if (!item || !catchUpJumper) return;
+  const last = Math.max(0, Math.floor((item.durationHint - 1) / 60000));
+  let minute = Math.max(0, Math.min(last, forward ? Math.ceil(targetMs / 60000) : Math.floor(targetMs / 60000)));
+  if (forward && minute * 60000 <= positionMs()) minute = Math.min(last, minute + 1);
+  catchUpOffsetMs = minute * 60000;
+  log.i(`catchup jump to=${Math.round(targetMs / 1000)}s minute=${minute}`);
+  const ua = currentUa;
+  if (mpv) mpv.command('stop').catch(() => {});
+  catchUpJumper(item, minute).then((url) => {
+    if (catchUpItem() && catchUpItem().key === item.key) start(url, ua, 0, false);
+  }).catch((e) => {
+    log.i(`catchup jump failed: ${e.message}`);
+    emitEvent({ type: 'error', message: e.message || "Catch-up didn't work" });
+  });
 }
 
 function seekTo(ms) {
   if (!mpv || !nowPlaying) return;
-  mpv.command('seek', Math.max(0, ms / 1000), 'absolute').catch(() => {});
+  const target = Math.max(0, ms);
+  if (catchUpItem() && !(props.seekable && !props['partially-seekable'])) {
+    // Back within what mpv has kept: a plain seek. Anything else: ask the provider.
+    const inStream = target - catchUpOffsetMs;
+    const ranges = props['demuxer-cache-state'] && props['demuxer-cache-state']['seekable-ranges'] || [];
+    if (inStream >= 0 && ranges.some((r) => inStream / 1000 >= r.start && inStream / 1000 <= r.end)) {
+      mpv.command('seek', inStream / 1000, 'absolute').catch(() => {});
+    } else {
+      jumpCatchUp(target, target > positionMs());
+    }
+    return;
+  }
+  mpv.command('seek', (target - (catchUpItem() ? catchUpOffsetMs : 0)) / 1000, 'absolute').catch(() => {});
+}
+
+function seekBy(ms) {
+  if (!mpv || !nowPlaying) return;
+  if (catchUpItem()) return seekTo(Math.min(positionMs() + ms, Math.max(0, durationMs() - 1000)));
+  mpv.command('seek', ms / 1000, 'relative').catch(() => {});
 }
 
 function setVolume(v) {
@@ -543,7 +585,7 @@ function shutdown() {
 }
 
 module.exports = {
-  init, state, toLive, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo,
+  init, state, toLive, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo, setCatchUpJumper,
   setVolume, toggleMute, setSpeed, setResize, trackOptions, selectTrack, streamInfo, setVideoRect, shutdown,
   get nowPlaying() { return nowPlaying; },
 };
