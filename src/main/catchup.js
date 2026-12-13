@@ -39,7 +39,9 @@ async function programs(api, pid, channel, force = false) {
   const oldest = now - channel.archiveDays * DAY;
   const rows = (await api.listings(channel.streamKey))
     .filter((r) => r.hasArchive && r.start <= now && r.start >= oldest)
-    .sort((a, b) => b.start - a.start);
+    // Providers often list a program twice (two guide sources): keep one per start time, the fuller one.
+    .sort((a, b) => b.start - a.start || (b.description || '').length - (a.description || '').length)
+    .filter((r, i, all) => i === 0 || all[i - 1].start !== r.start);
   cache.set(key, { at: Date.now(), rows });
   return rows;
 }

@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.5.2
+- Catch-up lists no longer show a program twice when your provider lists it twice
+
 ## 1.5.1
 - A program's menu lists "Watch from the start" and "Catch-up" after the recording choices, the same order as on the Fire TV and phone apps
 
