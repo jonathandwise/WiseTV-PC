@@ -2,6 +2,9 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.5.4
+- The "behind live" label no longer pops up in the corner. How far behind live you are shows on the timeshift bar with the controls, and when paused. It is now set when you pause or rewind and stays put, instead of flickering
+
 ## 1.5.3
 - Catch-up: fast-forward and rewind now work. Your provider can't jump inside a past program, so WiseTV asks it for the program from the minute you jump to (jumps land on whole minutes)
 - Catch-up starts with the same stream settings your provider's live channels need, so it no longer freezes at the start

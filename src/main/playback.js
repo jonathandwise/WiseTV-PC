@@ -76,13 +76,33 @@ function timeshiftState() {
   if (!ranges.length || pos == null) return null;
   const start = Math.min(...ranges.map((r) => r.start));
   const end = Math.max(...ranges.map((r) => r.end), pos);
-  return { start: start * 1000, end: end * 1000, pos: pos * 1000, behind: Math.max(0, (end - pos) * 1000) };
+  return { start: start * 1000, end: end * 1000, pos: pos * 1000, behind: Math.min(liveBehind(), (end - start) * 1000) };
+}
+
+// How far behind live the picture is: set when someone pauses, rewinds or skips, and held there.
+// Measured from the cache it would wobble with mpv's read-ahead, and a display of it would come and go.
+let shiftAnchor = null; // { behind, at, paused } or null at live
+function setShiftAnchor(behind, paused) {
+  shiftAnchor = !paused && behind < 1500 ? null : { behind: Math.max(0, behind), at: Date.now(), paused };
+}
+function liveBehind() {
+  const paused = !!props.pause;
+  let a = shiftAnchor;
+  if (!a || a.paused !== paused) {
+    // Paused or resumed some other way (a media key): carry on from here.
+    const held = a ? a.behind + (a.paused ? Date.now() - a.at : 0) : 0;
+    if (a || paused) setShiftAnchor(held, paused);
+    a = shiftAnchor;
+    if (!a) return 0;
+  }
+  return Math.floor((a.behind + (a.paused ? Date.now() - a.at : 0)) / 1000) * 1000;
 }
 
 /** Back to the live picture (end of the timeshift buffer). */
 function toLive() {
   if (!mpv || !nowPlaying || nowPlaying.type !== 'live') return;
   const ts = timeshiftState();
+  shiftAnchor = null;
   if (props.pause) mpv.set('pause', false).catch(() => {});
   if (ts) mpv.command('seek', Math.max(0, ts.end / 1000 - 1.5), 'absolute').catch(() => {});
 }
@@ -172,6 +192,7 @@ function friendly(err) {
 
 /** Returns {ok:true} or {blocked:{label, recordingId}}. */
 async function playChannel(ch, force = false) {
+  shiftAnchor = null;
   const cur = nowPlaying;
   if (!force && cur && cur.type === 'live' && cur.channel.id === ch.id && !props['idle-active']) return { ok: true };
   endCurrent();
@@ -282,6 +303,7 @@ async function unpark() {
 
 function togglePause() {
   if (!mpv || !nowPlaying) return;
+  if (nowPlaying.type === 'live') setShiftAnchor(liveBehind(), !props.pause);
   mpv.set('pause', !props.pause).catch(() => {});
 }
 
@@ -333,6 +355,13 @@ function seekTo(ms) {
 function seekBy(ms) {
   if (!mpv || !nowPlaying) return;
   if (catchUpItem()) return seekTo(Math.min(positionMs() + ms, Math.max(0, durationMs() - 1000)));
+  const ts = nowPlaying.type === 'live' ? timeshiftState() : null;
+  if (ts) {
+    // Live TV: skipping ahead past live goes to live; anything else is held as the new distance from live.
+    const behind = Math.min(liveBehind() - ms, ts.pos - ts.start + liveBehind());
+    if (ms > 0 && behind < 1500) return toLive();
+    setShiftAnchor(Math.max(0, behind), !!props.pause);
+  }
   mpv.command('seek', ms / 1000, 'relative').catch(() => {});
 }
 

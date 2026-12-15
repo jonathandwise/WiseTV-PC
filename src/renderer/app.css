@@ -336,7 +336,6 @@ body.shape-mode .side-panel { background: var(--bg); }
 .behind-live { color: var(--warn); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-badge { color: var(--good, #4caf50); font-weight: 600; white-space: nowrap; }
 
-.top-right-badge { position: absolute; top: 18px; right: 22px; padding: 6px 12px; border-radius: 8px; background: rgba(0,0,0,0.6); font-size: 14px; }
 
 /* Narrower windows: the live control row (with the timeshift buttons) keeps every button on screen,
    showing icons only (each still has its tooltip). */

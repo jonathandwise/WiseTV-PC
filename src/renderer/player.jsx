@@ -202,8 +202,7 @@ function LivePlayer({ channel }) {
       onWheel={(e) => { volumeBy(e.deltaY < 0 ? 5 : -5); }}
     >
       {st.buffering && pending == null ? <div class="center-abs"><Spinner /></div> : null}
-      {st.paused ? <div class="center-abs"><div class="pill ov">❚❚&nbsp; Paused{st.timeshift && st.timeshift.behind > 5000 ? `  ·  ${Fmt.clock(st.timeshift.behind)} behind live` : ''}</div></div> : null}
-      {!showControls && !st.paused && st.timeshift && st.timeshift.behind > 10000 ? <div class="top-right-badge ov behind-live">{Fmt.clock(st.timeshift.behind)} behind live</div> : null}
+      {st.paused ? <div class="center-abs"><div class="pill ov">❚❚&nbsp; Paused{st.timeshift && st.timeshift.behind > 0 ? `  ·  ${Fmt.clock(st.timeshift.behind)} behind live` : ''}</div></div> : null}
       {message ? <div class="top-message ov">{message}</div> : null}
       {digits ? <div class="digits ov">{digits}</div> : null}
       <VolumeOsd />
@@ -215,7 +214,7 @@ function LivePlayer({ channel }) {
               <CtlButton icon={st.paused ? 'play' : 'pause'} label={st.paused ? 'Play' : 'Pause'} title="Pause / play (Space)" onClick={() => call('player.togglePause')} />
               {st.timeshift ? <CtlButton icon="back10" label="Back 10 s" title="Rewind 10 seconds (←, Shift+← for 30)" onClick={() => call('player.seekBy', -10000)} /> : null}
               {st.timeshift ? <CtlButton icon="fwd10" label="Ahead 10 s" title="Skip ahead 10 seconds (→, Shift+→ for 30)" onClick={() => call('player.seekBy', 10000)} /> : null}
-              {st.timeshift && st.timeshift.behind > 5000 ? <CtlButton icon="live" label="Live" title="Back to live (End)" onClick={() => call('player.toLive')} /> : null}
+              {st.timeshift && st.timeshift.behind > 0 ? <CtlButton icon="live" label="Live" title="Back to live (End)" onClick={() => call('player.toLive')} /> : null}
               <CtlButton icon="chevU" label="Channel up" title="Previous channel in the list (↑)" onClick={() => step(-1)} />
               <CtlButton icon="chevD" label="Channel down" title="Next channel in the list (↓)" onClick={() => step(1)} />
               {st.previousChannel ? <CtlButton icon="swap" label="Last channel" title={`Back to ${st.previousChannel.name} (P)`} onClick={() => tune(st.previousChannel, true)} /> : null}
@@ -249,7 +248,7 @@ function LivePlayer({ channel }) {
 function TimeshiftBar({ ts }) {
   const span = Math.max(1, ts.end - ts.start);
   const pct = (v) => `${Math.max(0, Math.min(100, ((v - ts.start) / span) * 100))}%`;
-  const live = ts.behind <= 5000;
+  const live = ts.behind <= 0;
   return (
     <div class="timeshift ov" onClick={(e) => e.stopPropagation()}>
       <span class="muted small" title="How far back you can rewind">−{Fmt.clock(span)}</span>
