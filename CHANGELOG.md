@@ -2,6 +2,12 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.5.6
+- Recordings of HLS channels (most of the free channels, for example) no longer repeat or skip a few seconds when the connection drops. A channel whose stream ends is no longer recorded over and over
+- Channel groups: leaving the screen with Esc or the mouse's back button now loads the guide for groups you just turned on, the same as Done
+- Usernames and passwords with characters like / ? # % or spaces now work for playing channels, movies and series
+- If a newer update comes out while an older one is waiting to be installed, you get the newer one
+
 ## 1.5.5
 - Catch-up while something is recording: WiseTV now tells you the recording is using your connection, and what you're watching keeps playing. Before, the picture stopped and it said the provider didn't have the program
 - After the first catch-up program you play, WiseTV asks your provider for each one once instead of twice, and tries again if the provider refuses for a moment

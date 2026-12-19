@@ -254,6 +254,7 @@ function playVod(item, startMs) {
   nowPlaying = { type: 'vod', item };
   log.i(`play kind=${item.kind} title=${item.title} [${item.subtitle || ''}] from=${Math.round(startMs / 1000)}s`);
   catchUpOffsetMs = 0;
+  catchUpTurn++;
   start(item.url, item.userAgent, item.kind === 'catchup' ? 0 : startMs, false);
   startProgressSaver();
   emitState();
@@ -322,6 +323,7 @@ function togglePause() {
 // Providers send a past program as a stream that can't be jumped in, so a jump asks the provider for
 // the program from a later minute (forward: the next whole minute, back: the one before).
 let catchUpOffsetMs = 0; // where the current catch-up stream starts within its program
+let catchUpTurn = 0; // counts catch-up starts and jumps, so a jump whose address arrives late can't replace a newer one
 let catchUpJumper = null; // async (item, minute) -> url, set by api.js
 function setCatchUpJumper(fn) { catchUpJumper = fn; }
 function catchUpItem() { return nowPlaying && nowPlaying.type === 'vod' && nowPlaying.item.kind === 'catchup' ? nowPlaying.item : null; }
@@ -335,11 +337,12 @@ function jumpCatchUp(targetMs, forward) {
   let minute = Math.max(0, Math.min(last, forward ? Math.ceil(targetMs / 60000) : Math.floor(targetMs / 60000)));
   if (forward && minute * 60000 <= positionMs()) minute = Math.min(last, minute + 1);
   catchUpOffsetMs = minute * 60000;
+  const turn = ++catchUpTurn;
   log.i(`catchup jump to=${Math.round(targetMs / 1000)}s minute=${minute}`);
   const ua = currentUa;
   if (mpv) mpv.command('stop').catch(() => {});
   catchUpJumper(item, minute).then((url) => {
-    if (catchUpItem() && catchUpItem().key === item.key) start(url, ua, 0, false);
+    if (catchUpItem() && catchUpItem().key === item.key && turn === catchUpTurn) start(url, ua, 0, false);
   }).catch((e) => {
     log.i(`catchup jump failed: ${e.message}`);
     emitEvent({ type: 'error', message: e.message || "Catch-up didn't work" });

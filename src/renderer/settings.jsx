@@ -208,8 +208,12 @@ export function ManageGroupsScreen({ playlistId: pid, kind, firstRun }) {
   const changed = useRef(false);
   const list = groups.data || [];
   const what = kind === 'live' ? 'channel groups' : kind === 'movie' ? 'movie categories' : 'series categories';
-  const done = () => {
+  // However this screen is left (Done, Esc, the mouse's back button): groups that were just turned on
+  // need their guide.
+  useEffect(() => () => {
     if (kind === 'live' && (firstRun || changed.current)) call('sync.epg', pid);
+  }, []);
+  const done = () => {
     if (firstRun) {
       nav.resetTo({ name: 'main', section: 'guide' });
       showToast('Loading the TV guide in the background…');

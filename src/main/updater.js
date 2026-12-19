@@ -13,7 +13,7 @@ const log = require('./log');
 const REPO = 'jonathandwise/WiseTV-PC';
 const API = process.env.WISETV_UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`;
 
-const state = { status: 'idle', latest: null, error: null, progress: 0, file: null, checkedAt: 0 };
+const state = { status: 'idle', latest: null, error: null, progress: 0, file: null, fileVersion: null, checkedAt: 0 };
 
 function emit() { bus.emit('update', { ...state }); }
 
@@ -27,6 +27,9 @@ function newer(a, b) {
   return false;
 }
 
+/** Is the installer for `version` here, ready to run? */
+const downloaded = (version) => !!state.file && state.fileVersion === version && fs.existsSync(state.file);
+
 async function check({ manual = false } = {}) {
   if (state.status === 'downloading' || state.status === 'installing') return { ...state };
   state.status = 'checking';
@@ -39,13 +42,21 @@ async function check({ manual = false } = {}) {
     const asset = (rel.assets || []).find((a) => /^WiseTV-Setup-.*\.exe$/i.test(a.name));
     if (version && asset && newer(version, app.getVersion())) {
       state.latest = { version, notes: (rel.body || '').trim(), url: asset.browser_download_url, size: asset.size, name: asset.name };
-      state.status = state.file ? 'ready' : 'available';
+      // An installer downloaded earlier only counts if it's for this version.
+      state.status = downloaded(version) ? 'ready' : 'available';
       log.i(`update available ${version} (running ${app.getVersion()})`);
     } else {
       state.latest = null;
       state.status = 'current';
     }
   } catch (e) {
+    // No answer, but an update is already downloaded: that one can still be installed.
+    if (state.latest && downloaded(state.latest.version)) {
+      state.status = 'ready';
+      log.i(`update check failed: ${e.message}`);
+      emit();
+      return { ...state };
+    }
     state.status = 'error';
     state.error = e instanceof http.HttpError && e.status === 404 ? 'No releases have been published yet.' : `Couldn't check for updates: ${e.message}`;
     log.i(`update check failed: ${e.message}`);
@@ -86,6 +97,7 @@ async function download() {
     });
     if (l.size && fs.statSync(file).size !== l.size) throw new Error('the download was incomplete');
     state.file = file;
+    state.fileVersion = l.version;
     state.progress = 1;
     state.status = 'ready';
     log.i(`update downloaded ${file}`);

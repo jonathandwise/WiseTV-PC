@@ -74,6 +74,12 @@ function credsFromM3uUrl(url) {
   return { server: m[1], username: params.username, password: params.password };
 }
 
+/**
+ * `s` as one part of an address's path. Only what can't stand there is encoded, so ordinary logins
+ * (e-mail addresses included) give the same addresses as ever.
+ */
+const pathPart = (s) => encodeURIComponent(String(s == null ? '' : s)).replace(/%(24|26|2B|2C|3A|3B|3D|40)/g, decodeURIComponent);
+
 const str = (o, k) => {
   if (!o || o[k] === undefined || o[k] === null) return null;
   const v = o[k];
@@ -97,6 +103,8 @@ class XtreamApi {
     this.username = username;
     this.password = password;
     this.userAgent = userAgent || null;
+    /** The login as it goes in stream addresses, where "/", "?", "#", "%" or a space would break them. */
+    this.login = `${pathPart(username)}/${pathPart(password)}`;
   }
 
   apiUrl(action, extra = '') {
@@ -110,7 +118,7 @@ class XtreamApi {
     return `${this.base}/xmltv.php?username=${e(this.username)}&password=${e(this.password)}`;
   }
 
-  liveUrl(id, ext) { return `${this.base}/live/${this.username}/${this.password}/${id}.${ext}`; }
+  liveUrl(id, ext) { return `${this.base}/live/${this.login}/${id}.${ext}`; }
 
   /**
    * Catch-up address for a past program. `start` is "YYYY-MM-DD:HH-MM" in the server's own time
@@ -122,7 +130,7 @@ class XtreamApi {
       return `${this.base}/streaming/timeshift.php?username=${e(this.username)}&password=${e(this.password)}` +
         `&stream=${e(id)}&start=${e(start)}&duration=${minutes}`;
     }
-    return `${this.base}/timeshift/${e(this.username)}/${e(this.password)}/${minutes}/${start}/${id}.${ext}`;
+    return `${this.base}/timeshift/${this.login}/${minutes}/${start}/${id}.${ext}`;
   }
 
   /**
@@ -148,8 +156,8 @@ class XtreamApi {
       hasArchive: str(r, 'has_archive') === '1',
     })).filter((r) => r.start > 0 && r.stop > r.start);
   }
-  movieUrl(id, ext) { return `${this.base}/movie/${this.username}/${this.password}/${id}.${ext}`; }
-  episodeUrl(id, ext) { return `${this.base}/series/${this.username}/${this.password}/${id}.${ext}`; }
+  movieUrl(id, ext) { return `${this.base}/movie/${this.login}/${id}.${ext}`; }
+  episodeUrl(id, ext) { return `${this.base}/series/${this.login}/${id}.${ext}`; }
 
   async tree(url) {
     let text;
@@ -296,6 +304,6 @@ async function loginTryingVariants(server, username, password, userAgent, log) {
 }
 
 module.exports = {
-  XtreamApi, normalizeServer, credsFromM3uUrl, inUseMessage, ConnectionLimitError, OTHER_APP_HINT,
+  XtreamApi, pathPart, normalizeServer, credsFromM3uUrl, inUseMessage, ConnectionLimitError, OTHER_APP_HINT,
   addressVariants, loginTryingVariants, unreachableMessage, WrongAddressError,
 };

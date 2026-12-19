@@ -14,6 +14,9 @@ const settings = require('./settings');
 const plexNames = require('./plexnames');
 const log = require('./log');
 
+/** How many segments back from the newest a live HLS stream is started. */
+const START_SEGMENTS = 3;
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Recorder {
@@ -25,6 +28,7 @@ class Recorder {
     this.current = null; // abort function of the request in progress
     this.file = null;
     this.fd = null;
+    this.hlsPos = { seq: -1, at: 0, map: null }; // the last HLS segment recorded, when, and its fMP4 header's address
     this.stopAt = 0;
     this.bytes = 0;
     this.drops = 0;
@@ -199,12 +203,37 @@ class Recorder {
     return Buffer.concat(parts);
   }
 
+  /**
+   * The segments of an HLS playlist that haven't been recorded yet. Where the recording had got to
+   * (`hlsPos`) is kept across reconnects, so a dropped connection neither repeats video nor skips any
+   * that the provider still has, and a stream that has ended isn't recorded again and again.
+   */
+  notYetRecorded(pl) {
+    const pos = this.hlsPos;
+    const segs = pl.segments;
+    if (!segs.length) return [];
+    const away = Date.now() - pos.at;
+    const behind = pos.seq - segs[segs.length - 1].seq;
+    if (pos.seq >= 0 && behind > 0) {
+      // An older copy of the playlist (providers have several servers): wait for it to catch up.
+      if (behind <= 2 && away < 30000) return [];
+      pos.seq = -1; // the provider started its numbering over
+    }
+    if (pos.seq < 0) return pl.ended ? segs : segs.slice(-START_SEGMENTS);
+    if (segs[0].seq <= pos.seq + 1) return segs.filter((x) => x.seq > pos.seq);
+    // Nothing that follows on: away longer than the playlist reaches back, or new numbering. Take what
+    // the time away accounts for, not all of a playlist that goes back hours.
+    let sec = 0;
+    let n = 0;
+    while (n < segs.length && (n < START_SEGMENTS || sec < away / 1000)) sec += segs[segs.length - ++n].duration || 0;
+    return segs.slice(-n);
+  }
+
   async captureHls(startUrl, firstText, ua) {
     let url = startUrl;
     let text = firstText;
-    let lastSeq = -1;
     let lastProgress = Date.now();
-    let mapWritten = null;
+    const pos = this.hlsPos;
     const keys = new Map();
     while (!this.done()) {
       const body = text != null ? text : (await this.fetchBuf(url, ua, 2 * 1024 * 1024)).toString('utf8');
@@ -216,17 +245,14 @@ class Recorder {
         url = best.url;
         continue;
       }
-      const segs = pl.segments;
-      if (lastSeq >= 0 && segs.length && segs[segs.length - 1].seq < lastSeq) lastSeq = -1; // playlist restarted
-      const fresh = lastSeq >= 0 ? segs.filter((x) => x.seq > lastSeq) : pl.ended ? segs : segs.slice(-3);
-      for (const seg of fresh) {
+      for (const seg of this.notYetRecorded(pl)) {
         if (this.done()) return;
         const ext = seg.mapUrl ? '.mp4' : '.ts';
-        if (seg.mapUrl && seg.mapUrl !== mapWritten) {
+        if (seg.mapUrl && seg.mapUrl !== pos.map) {
           const init = await this.fetchBuf(seg.mapUrl, ua, 8 * 1024 * 1024);
           this.hub.header = init;
           this.write(ext, init, false);
-          mapWritten = seg.mapUrl;
+          pos.map = seg.mapUrl;
         }
         let data = await this.fetchBuf(seg.url, ua, 96 * 1024 * 1024);
         if (seg.key) {
@@ -235,8 +261,9 @@ class Recorder {
           data = hls.decryptAes128(data, keys.get(seg.key.uri), seg.key.iv || hls.sequenceIv(seg.seq));
         }
         this.write(ext, data);
-        lastSeq = seg.seq;
-        lastProgress = Date.now();
+        pos.seq = seg.seq;
+        pos.at = Date.now();
+        lastProgress = pos.at;
       }
       if (pl.ended) return;
       if (Date.now() - lastProgress > 45000) throw new Error('the stream stopped sending video');
@@ -290,6 +317,9 @@ class Recorder {
     this.dir = local;
     this.file = path.join(local, `${this.fileBase} (continued)${ext}`);
     this.fd = fs.openSync(this.file, 'a');
+    // An fMP4 stream only plays with its header in front.
+    const header = ext === '.mp4' && this.hub ? this.hub.header : null;
+    if (header && header !== buf) fs.writeSync(this.fd, header);
     fs.writeSync(this.fd, buf);
   }
 
