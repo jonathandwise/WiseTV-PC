@@ -238,6 +238,7 @@ body.shape-mode .side-panel { background: var(--bg); }
 .seekbar::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 4px; background: rgba(255, 255, 255, 0.22); border-radius: 2px; }
 .seek-fill { position: absolute; left: 0; top: 7px; height: 4px; background: var(--accent); border-radius: 2px; }
 .seek-knob { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 6px; background: #fff; opacity: 0; transition: opacity 0.15s; }
+.seek-live { position: absolute; top: 2px; width: 3px; height: 14px; margin-left: -1px; border-radius: 1px; background: #fff; }
 .seekbar:hover .seek-knob { opacity: 1; }
 .seekbar:hover::before, .seekbar:hover .seek-fill { height: 6px; top: 6px; }
 .time { font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 6px; }

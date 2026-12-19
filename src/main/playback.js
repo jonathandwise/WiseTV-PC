@@ -62,6 +62,7 @@ function state() {
     mute: props.mute,
     speed: props.speed,
     timeshift: timeshiftState(),
+    catchUp: catchUpItem() ? { live: catchUpLiveMs() } : null,
     hasNext: !!queue[queueIndex + 1],
     nextItem: queue[queueIndex + 1] || null,
     resizeMode,
@@ -337,6 +338,7 @@ function togglePause() {
 // the program from a later minute (forward: the next whole minute, back: the one before).
 let catchUpOffsetMs = 0; // where the current catch-up stream starts within its program
 let catchUpTurn = 0; // counts catch-up starts and jumps, so a jump whose address arrives late can't replace a newer one
+let goingLive = false; // on its way from catch-up to the channel itself (watchLive)
 let catchUpJumping = false; // a jump is on its way: its stream hasn't started yet
 let inStreamJump = null; // a jump made within the stream itself that isn't playing yet: { from, to, at }
 const noInStreamJumps = new Set(); // playlists whose streams say they can be jumped in, but got stuck on it (until WiseTV closes)
@@ -391,6 +393,41 @@ function jumpCatchUp(targetMs, fromMs, isRetry = false) {
   return true;
 }
 
+/** Where live TV is within a catch-up program that's still on, in ms from its start (0: it has ended). */
+function catchUpLiveMs() {
+  const item = catchUpItem();
+  return item && Date.now() < item.program.stop ? Date.now() - item.program.start : 0;
+}
+
+/** From catch-up to its channel as it is now. */
+function watchLive() {
+  const item = catchUpItem();
+  if (!item || goingLive) return;
+  log.i(`catchup to live TV from=${Math.round(positionMs() / 1000)}s live=${Math.round(catchUpLiveMs() / 1000)}s`);
+  catchUpOffsetMs = catchUpLiveMs() || positionMs();
+  goingLive = true;
+  catchUpJumping = true;
+  gaveUp = false;
+  inStreamJump = null;
+  const turn = ++catchUpTurn;
+  loadToken++;
+  if (mpv) mpv.command('stop').catch(() => {});
+  emitState();
+  clearTimeout(retryTimer);
+  // (The provider may allow one stream at a time: let it see the old one stop.)
+  retryTimer = setTimeout(async () => {
+    if (turn !== catchUpTurn) return;
+    const ch = db.get('SELECT * FROM channels WHERE id = ?', item.channelId);
+    const r = ch ? await playChannel(ch) : { gone: true };
+    if (!r.blocked && !r.gone) return;
+    goingLive = false;
+    catchUpJumping = false;
+    gaveUp = true;
+    emitState();
+    emitEvent({ type: 'error', message: r.gone ? 'This channel is no longer in your playlists' : `${r.blocked.label} is using the connection` });
+  }, 300);
+}
+
 /** A jump within the stream got stuck or failed: ask for that part of the program instead, now and from now on. */
 function leaveStream() {
   const jump = inStreamJump;
@@ -412,17 +449,23 @@ function retryCatchUp() {
 /**
  * A past program's stream ended. Well before the program does, the connection broke or the provider cut
  * it short (or, for a program still on, had only saved that much when it was asked): ask for the rest.
- * Not when it ended at this spot before: then that's all there is.
+ * Not when it ended at this spot before: then that's all there is. A program still on then goes over to
+ * live TV.
  */
 function carryOnCatchUp() {
   const item = catchUpItem();
   if (!item) return false;
   const at = positionMs();
-  const left = Math.min(item.program.stop, Date.now()) - item.program.start - at;
-  if (left < 300000 || Math.abs(at - catchUpEndedAt) < 60000) return false;
-  catchUpEndedAt = at;
-  log.i(`catchup ended early at=${Math.round(at / 1000)}s`);
-  return jumpCatchUp(at, at);
+  const live = catchUpLiveMs();
+  const left = (live || item.program.stop - item.program.start) - at;
+  if (left >= (live ? 120000 : 300000) && Math.abs(at - catchUpEndedAt) >= 60000) {
+    catchUpEndedAt = at;
+    log.i(`catchup ended early at=${Math.round(at / 1000)}s`);
+    if (jumpCatchUp(at, at)) return true;
+  }
+  if (!live) return false;
+  watchLive();
+  return true;
 }
 
 /** Every second: a past program that's loading, with nothing arriving for a while, is asked for again. */
@@ -459,6 +502,10 @@ function seekTo(ms) {
     mpv.command('seek', target / 1000, 'absolute').catch(() => {});
     return;
   }
+  // Forward in a program that's still on, as far as live TV (or to within 30 seconds of it): watch that.
+  if (goingLive) return;
+  const live = catchUpLiveMs();
+  if (live && target > positionMs() && target >= live - 30000) { watchLive(); return; }
   // Within what mpv already holds: a plain jump. Elsewhere only if the provider's stream can really be
   // jumped in (most can't), else ask the provider for that part.
   const from = positionMs();
@@ -473,8 +520,8 @@ function seekTo(ms) {
     log.i(`catchup seek to=${Math.round(target / 1000)}s in the stream`);
     if (!held) inStreamJump = { from, to: target, at: Date.now() };
     mpv.command('seek', inStream / 1000, 'absolute').catch(() => {});
-  } else {
-    jumpCatchUp(target, from);
+  } else if (!jumpCatchUp(target, from) && live) {
+    watchLive(); // nothing further on is saved yet
   }
 }
 
@@ -703,6 +750,7 @@ function releaseLease() {
 
 /** Saves where the current title got to and tells Plex to stop converting it. */
 function endCurrent() {
+  goingLive = false;
   catchUpTurn++;
   catchUpJumping = false;
   inStreamJump = null;
@@ -748,7 +796,7 @@ function shutdown() {
 }
 
 module.exports = {
-  init, state, toLive, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo, setCatchUpJumper,
+  init, state, toLive, playChannel, setQueue, playVod, playNext, nextInQueue, refreshQueued, recordingPlayable, stop, park, unpark, togglePause, seekBy, seekTo, watchLive, setCatchUpJumper,
   setVolume, toggleMute, setSpeed, setResize, trackOptions, selectTrack, streamInfo, setVideoRect, shutdown,
   get nowPlaying() { return nowPlaying; },
 };

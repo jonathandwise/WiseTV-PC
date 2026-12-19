@@ -218,6 +218,8 @@ async function importEpg(pl, progress) {
   const gen = Date.now();
   const now = gen;
   const from = now - 2 * HOUR;
+  // Channels with catch-up keep more of the past: their list is completed from it (catchup.offered).
+  const archived = new Set(channels.filter((c) => c.archiveDays > 0).map((c) => c.epgId));
   const to = now + Math.min(14, Math.max(1, settings.epgDays)) * DAY;
   const filledBefore = new Set();
   let count = 0;
@@ -257,8 +259,8 @@ async function importEpg(pl, progress) {
           onProgramme(p) {
             const key = p.channel.toLowerCase();
             if (!wanted.has(key) || filledBefore.has(key)) return;
-            if (p.stop <= from || p.start >= to) return;
-            filledNow.add(key);
+            if (p.stop <= (archived.has(key) ? now - 12 * HOUR : from) || p.start >= to) return;
+            if (p.stop > from) filledNow.add(key);
             batch.push({
               playlistId: pl.id,
               gen,

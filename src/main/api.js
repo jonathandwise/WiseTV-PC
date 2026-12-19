@@ -283,7 +283,10 @@ const handlers = {
     const ch = db.get('SELECT * FROM channels WHERE id = ?', channelId);
     const pl = ch && playlist(ch.playlistId);
     if (!ch || !pl || pl.type !== 'xtream' || !(ch.archiveDays > 0)) return [];
-    return catchup.programs(playlists.xtream(pl), pl.id, ch, !!force);
+    const guide = (from, to) => (ch.epgId
+      ? db.all('SELECT title, description, start, stop FROM programs WHERE playlistId = ? AND gen = ? AND epgKey = ? AND stop > ? AND start < ? ORDER BY start', pl.id, pl.epgGen, ch.epgId, from, to)
+      : []);
+    return catchup.programs(playlists.xtream(pl), pl.id, ch, guide, !!force);
   },
   /** Plays `program` ({ title, start, stop, ... }) of channel `channelId` from the start (or `startMs` in). */
   'catchup.play': async (channelId, program, startMs) => {
@@ -410,6 +413,7 @@ const handlers = {
   'player.seekBy': (ms) => { playback.seekBy(ms); return true; },
   'player.seekTo': (ms) => { playback.seekTo(ms); return true; },
   'player.toLive': () => { playback.toLive(); return true; },
+  'player.watchLive': () => { playback.watchLive(); return true; },
   'player.setVolume': (v) => { playback.setVolume(v); return true; },
   'player.toggleMute': () => { playback.toggleMute(); return true; },
   'player.setSpeed': (v) => { playback.setSpeed(v); return true; },

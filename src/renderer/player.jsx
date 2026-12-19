@@ -518,7 +518,13 @@ function VodPlayer({ item }) {
     if (nextUp && countdown <= 0) { setNextUp(null); setMessage(null); playNext(); }
   }, [countdown]);
 
+  // Catch-up: where live TV is in a program that's still on (0: it has ended).
+  const live = st.catchUp ? st.catchUp.live : 0;
+  const goLive = () => { clearTimeout(seekTimer.current); setPendingSeek(0); call('player.watchLive'); poke(); };
+
   const seekBy = (ms) => {
+    // As far as live TV: stop there and play that, without waiting for the key to be let go.
+    if (ms > 0 && live && st.position + pendingSeek + ms >= live) { goLive(); return; }
     setPendingSeek((p) => {
       const n = p + ms;
       clearTimeout(seekTimer.current);
@@ -548,15 +554,16 @@ function VodPlayer({ item }) {
       case 'ArrowDown': volumeBy(-5); poke(); return true;
       case 'm': case 'M': case 'ContextMenu': setMenuOpen(true); return true;
       case 'n': case 'N': case 'MediaTrackNext': if (st.hasNext) playNext(); return true;
+      case 'End': if (st.catchUp) goLive(); return true;
       default: return false;
     }
   }, !menuOpen);
 
   const dur = st.duration;
-  const shownPos = dragPos != null ? dragPos : Math.max(0, Math.min(dur > 0 ? dur : Infinity, st.position + pendingSeek));
+  const shownPos = dragPos != null ? dragPos : Math.max(0, Math.min(live || (dur > 0 ? dur : Infinity), st.position + pendingSeek));
   const posFromEvent = (e) => {
     const r = bar.current.getBoundingClientRect();
-    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+    return Math.min(live || Infinity, Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur);
   };
   const onBarDown = (e) => {
     if (!(dur > 0)) return;
@@ -599,6 +606,7 @@ function VodPlayer({ item }) {
             {item.subtitle ? <div class="muted ell">{item.subtitle}</div> : null}
             <div class="seekbar" ref={bar} onMouseDown={onBarDown}>
               <div class="seek-fill" style={{ width: `${dur > 0 ? (shownPos / dur) * 100 : 0}%` }} />
+              {live && dur > 0 ? <div class="seek-live" title="Live TV" style={{ left: `${(live / dur) * 100}%` }} /> : null}
               <div class="seek-knob" style={{ left: `${dur > 0 ? (shownPos / dur) * 100 : 0}%` }} />
             </div>
             <div class="vod-buttons">
@@ -617,7 +625,8 @@ function VodPlayer({ item }) {
               </div>
               <div class="vod-side right">
                 {st.hasNext ? <button class="icon-btn" title="Next episode (N)" onClick={() => playNext()}><Icon name="next" /></button> : null}
-                <span class="muted time">{dur > 0 ? `-${Fmt.clock(dur - shownPos)}` : ''}</span>
+                {st.catchUp ? <button class="icon-btn" title="Live TV: this channel now (End)" onClick={goLive}><Icon name="live" /></button> : null}
+                <span class="muted time">{live ? `${Fmt.clock(live - shownPos)} behind live · ` : ''}{dur > 0 ? `-${Fmt.clock(dur - shownPos)}` : ''}</span>
               </div>
             </div>
           </div>

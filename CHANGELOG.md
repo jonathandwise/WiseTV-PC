@@ -2,6 +2,11 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.7.0
+- Catch-up lists go right up to the show that's on now. Many providers update their list only every few hours; WiseTV now fills in the rest
+- Catch-up and live TV are joined: in a show that's still on, jumping ahead as far as live TV switches to the channel. A mark on the bar shows where live is, and how far behind you are
+- New Live TV button while watching catch-up (or press End): goes straight to the channel as it is now
+
 ## 1.6.1
 - Catch-up: jumping ahead no longer gets stuck on "Loading". If your provider refuses or goes quiet, WiseTV asks again by itself, and tells you if it really can't get that part (press Play to try again)
 - Catch-up: if the connection breaks in the middle of a program, it carries on from there instead of closing as if the program had finished

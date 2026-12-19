@@ -29,20 +29,48 @@ function inZone(ms, tz) {
   return `${g('year')}-${g('month')}-${g('day')}:${g('hour')}-${g('minute')}`;
 }
 
-/** Past programs of a channel that can be watched again, newest first. Cached for 5 minutes. */
-async function programs(api, pid, channel, force = false) {
-  if (!channel || !(channel.archiveDays > 0)) return [];
+/** The provider's own list of a channel's programs. Cached for 5 minutes. */
+async function listings(api, pid, channel, force = false) {
   const key = `${pid}:${channel.streamKey}`;
   const hit = cache.get(key);
   if (!force && hit && Date.now() - hit.at < 5 * 60000) return hit.rows;
+  const rows = await api.listings(channel.streamKey);
+  cache.set(key, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Newest first, one per start time: providers often list a program twice (two guide sources), so the fuller one. */
+const newestFirst = (rows) => [...rows]
+  .sort((a, b) => b.start - a.start || (b.description || '').length - (a.description || '').length)
+  .filter((r, i, all) => i === 0 || all[i - 1].start !== r.start);
+
+/**
+ * The programs to offer, newest first: what the provider marks as saved and everything that came on
+ * since. Providers save a channel without a break, but many update the marks only every few hours, so
+ * the newest programs (and the one on now) aren't marked yet. Those come from the provider's own list
+ * where it has them, else from the TV guide. Older ones it doesn't mark really aren't there.
+ */
+function offered(listed, guide, oldest, now) {
+  const inArchive = (r) => r.start <= now && r.start >= oldest;
+  const past = listed.filter(inArchive);
+  const newestMarked = Math.max(0, ...past.filter((r) => r.hasArchive).map((r) => r.start));
+  const own = newestFirst(past.filter((r) => r.hasArchive || r.start > newestMarked));
+  const listedUntil = own.length ? Math.max(...own.map((r) => r.stop)) : oldest;
+  return [...newestFirst(guide.filter((r) => inArchive(r) && r.start >= listedUntil - 60000)), ...own];
+}
+
+/**
+ * Programs of a channel that can be watched again, newest first, the one on now included. `guide(from, to)`
+ * gives the TV guide's programs of the channel.
+ */
+async function programs(api, pid, channel, guide, force = false) {
+  if (!channel || !(channel.archiveDays > 0)) return [];
   const now = Date.now();
   const oldest = now - channel.archiveDays * DAY;
-  const rows = (await api.listings(channel.streamKey))
-    .filter((r) => r.hasArchive && r.start <= now && r.start >= oldest)
-    // Providers often list a program twice (two guide sources): keep one per start time, the fuller one.
-    .sort((a, b) => b.start - a.start || (b.description || '').length - (a.description || '').length)
-    .filter((r, i, all) => i === 0 || all[i - 1].start !== r.start);
-  cache.set(key, { at: Date.now(), rows });
+  const listed = await listings(api, pid, channel, force);
+  const rows = offered(listed, guide(oldest, now), oldest, now);
+  const marked = newestFirst(listed.filter((r) => r.hasArchive && r.start <= now && r.start >= oldest)).length;
+  log.i(`catchup programs channel=${channel.name} marked=${marked} offered=${rows.length} from guide=${rows.filter((r) => !r.serverStart).length}`);
   return rows;
 }
 
@@ -93,7 +121,7 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMi
   let start = starts.get(key) || null;
   if (!start) {
     try {
-      const rows = await programs(api, pid, channel);
+      const rows = await listings(api, pid, channel);
       const match = rows.find((r) => Math.abs(r.start - program.start) < 90000);
       if (match) start = fromServerText(match.serverStart);
       if (start) starts.set(key, start);
@@ -134,4 +162,4 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMi
   throw new Error(REFUSALS.includes(answer) ? REFUSED : NOT_THERE);
 }
 
-module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, jumpMinute, DAY, NOT_THERE, NOT_SENDING };
+module.exports = { programs, offered, canWatch, urlFor, inZone, fromServerText, shift, jumpMinute, DAY, NOT_THERE, NOT_SENDING };
