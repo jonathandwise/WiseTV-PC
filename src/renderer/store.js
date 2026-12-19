@@ -109,7 +109,8 @@ export async function playVod(item, startMs) {
 export async function playCatchUp(channel, program, startMs = 0) {
   try {
     const r = await call('catchup.play', channel.id, program, startMs);
-    if (r.blocked) setState({ blocked: { ...r.blocked, channel: null, vod: r.item, vodStart: startMs, fullscreen: true } });
+    // `catchUp`: asked for again from the start once the connection is free.
+    if (r.blocked) setState({ blocked: { ...r.blocked, channel: null, vod: null, catchUp: { channel, program }, vodStart: startMs, fullscreen: true } });
     else if (!isPlayer()) nav.push({ name: 'player' });
     return r;
   } catch (e) {
@@ -167,6 +168,7 @@ export async function stopRecordingThen(recId, then) {
 export function retryBlocked(b) {
   if (b.channel) tune(b.channel, b.fullscreen);
   if (b.vod) playVod(b.vod, b.vodStart);
+  if (b.catchUp) playCatchUp(b.catchUp.channel, b.catchUp.program, b.vodStart);
 }
 
 export async function toggleFavorite(ch) {

@@ -282,6 +282,12 @@ const handlers = {
     const pl = ch && playlist(ch.playlistId);
     if (!ch || !pl || pl.type !== 'xtream') throw new Error('Catch-up works with Xtream playlists only');
     if (!catchup.canWatch(ch, program)) throw new Error(`${ch.name} keeps past programs for ${ch.archiveDays || 0} day(s) only`);
+    // A recording is using the connection: say so, without stopping anything or asking the provider.
+    const inTheWay = connections.recordingInTheWay(pl.id);
+    if (inTheWay) {
+      log.i(`catchup blocked channel=${ch.name} by=${inTheWay.label}`);
+      return { blocked: { label: inTheWay.label, recordingId: inTheWay.recordingId } };
+    }
     // The provider allows one connection: stop what's playing before asking it for the program.
     playback.stop();
     const api = playlists.xtream(pl);

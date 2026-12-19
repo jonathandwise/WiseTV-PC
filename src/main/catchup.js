@@ -51,10 +51,6 @@ function canWatch(channel, program, now = Date.now()) {
   return !!(channel && channel.archiveDays > 0 && program && program.start <= now && program.start >= now - channel.archiveDays * DAY);
 }
 
-/**
- * Builds the catch-up address for `program` (start/stop in ms) on `channel`, checking which address
- * style the server takes. Resolves to the URL, or throws with a plain-language reason.
- */
 /** "YYYY-MM-DD:HH-MM" moved on by `minutes` (plain clock arithmetic in the server's own time). */
 function shift(text, minutes) {
   const m = /^(\d{4})-(\d{2})-(\d{2}):(\d{2})-(\d{2})$/.exec(text || '');
@@ -66,9 +62,16 @@ function shift(text, minutes) {
 
 const styles = new Map(); // playlist id -> address style the server takes ('path' | 'php')
 
+const NOT_THERE = "The provider didn't have this program. It may be older than the channel's catch-up, or not saved.";
+const REFUSED = 'The provider refused this stream. Your connection limit may be reached.';
+const REFUSALS = [401, 403, 429]; // "not allowed (now)", as opposed to not having the program
+
 /**
  * The catch-up address for `program`, from `offsetMinutes` in (a jump: providers send programs as
- * streams that can't be jumped in, so a later start is asked for instead).
+ * streams that can't be jumped in, so a later start is asked for instead). The first time for a
+ * playlist, small test requests find out which address style its server takes (throwing with a
+ * plain-language reason when neither works). After that there's no test: if the provider doesn't have
+ * a program, the player says so.
  */
 async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMinutes = 0) {
   let start = null;
@@ -84,12 +87,13 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMi
   const offset = Math.max(0, Math.min(total - 1, offsetMinutes | 0));
   if (offset > 0) start = shift(start, offset);
   const minutes = total - offset;
-  if (offset > 0 && styles.has(pid)) {
-    // Known style: no test request (a provider allowing one connection may refuse it for a moment
-    // after the previous stream closed; the player's retries cover that).
-    log.i(`catchup channel=${channel.name} start=${start} minutes=${minutes} style=${styles.get(pid)} jump=${offset}min`);
+  if (styles.has(pid)) {
+    // Known style: a test request could take a one-connection provider's only connection just as the
+    // player asks for it.
+    log.i(`catchup channel=${channel.name} start=${start} minutes=${minutes} style=${styles.get(pid)}${offset > 0 ? ` jump=${offset}min` : ''}`);
     return api.catchUpUrl(channel.streamKey, start, minutes, ext, styles.get(pid));
   }
+  let answer = 0;
   for (const style of ['path', 'php']) {
     const url = api.catchUpUrl(channel.streamKey, start, minutes, ext, style);
     try {
@@ -103,11 +107,12 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMi
         return url;
       }
       log.i(`catchup style=${style} answered HTTP ${status}`);
+      if (!REFUSALS.includes(answer)) answer = status;
     } catch (e) {
       log.i(`catchup style=${style} failed: ${e.message}`);
     }
   }
-  throw new Error("The provider didn't have this program. It may be older than the channel's catch-up, or not saved.");
+  throw new Error(REFUSALS.includes(answer) ? REFUSED : NOT_THERE);
 }
 
-module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, DAY };
+module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, DAY, NOT_THERE };

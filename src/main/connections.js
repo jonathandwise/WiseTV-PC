@@ -20,6 +20,11 @@ function maxFor(playlistId) {
 
 const recordingLeases = (pid) => leases.filter((l) => l.playlistId === pid && l.kind === 'recording');
 const activeRecordingFor = (pid, url) => recordingLeases(pid).find((l) => l.url === url) || null;
+/** The recording in the way when recordings use every connection of playlist `pid`, else null. */
+function recordingInTheWay(pid) {
+  const list = recordingLeases(pid);
+  return list.length >= maxFor(pid) ? list[0] || null : null;
+}
 const isRecording = (recordingId) => leases.some((l) => l.recordingId === recordingId);
 
 function setLeases(list) {
@@ -75,6 +80,6 @@ async function awaitRecordingReleased(recordingId, timeoutMs) {
 }
 
 module.exports = {
-  providerLimit, maxFor, recordingLeases, activeRecordingFor, isRecording, tryAcquirePlayer, acquireRecording, release,
+  providerLimit, maxFor, recordingLeases, recordingInTheWay, activeRecordingFor, isRecording, tryAcquirePlayer, acquireRecording, release,
   awaitRecordingReleased, get leases() { return leases; },
 };

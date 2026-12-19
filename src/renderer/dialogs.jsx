@@ -102,9 +102,10 @@ export function CatchUpDialog({ channel: ch, onDismiss }) {
 
 export function BlockedDialog({ b }) {
   const dismiss = () => setState({ blocked: null });
-  const pid = b.channel ? b.channel.playlistId : b.vod ? b.vod.playlistId : 0;
+  const ch = b.channel || (b.catchUp && b.catchUp.channel);
+  const pid = ch ? ch.playlistId : b.vod ? b.vod.playlistId : 0;
   const max = useQuery(() => call('conn.maxFor', pid), [pid]).data || 1;
-  const target = b.channel ? b.channel.name : b.vod ? b.vod.title : 'this';
+  const target = b.channel ? b.channel.name : b.vod ? b.vod.title : b.catchUp ? b.catchUp.program.title : 'this';
   return (
     <Dialog onDismiss={dismiss}>
       <DialogTitle title="A recording is using your connection" subtitle={`${b.label} is recording. Your provider allows ${max} connection${max === 1 ? '' : 's'} at a time.`} />

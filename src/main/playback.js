@@ -9,6 +9,7 @@ const relay = require('./relay');
 const plex = require('./plex');
 const log = require('./log');
 const playlists = require('./playlists');
+const catchup = require('./catchup');
 const http = require('./http');
 const { inUseMessage } = require('./xtream');
 const { pathToFileURL } = require('url');
@@ -31,6 +32,7 @@ let parked = null;
 let loadToken = 0;
 let bufferingSince = 0;
 let retryTimer = null;
+let loaded = false; // the current stream has opened
 let pendingSubs = [];
 let resizeMode = 'fit';
 const props = { seekable: false, 'partially-seekable': false, 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
@@ -169,11 +171,20 @@ function onEvent(ev) {
     } else if (ev.reason === 'eof') {
       saveProgress({ finished: true });
       emitEvent({ type: 'ended' });
+    } else if (src.item.kind === 'catchup' && !loaded && retries < 2) {
+      // Providers often refuse a new stream for a moment after the previous one stops.
+      retries++;
+      const url = currentUrl;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { if (nowPlaying === src && currentUrl === url) start(url, currentUa, 0, false, true); }, 1000 * retries);
+    } else if (src.item.kind === 'catchup' && !loaded) {
+      emitEvent({ type: 'error', message: `${catchup.NOT_THERE} If something else is using your connection, stop it and try again.` });
     } else {
       emitEvent({ type: 'error', message: friendly(ev.file_error) });
     }
   } else if (ev.event === 'file-loaded') {
     retries = 0;
+    loaded = true;
     for (const s of pendingSubs) mpv.command('sub-add', s.url, 'auto', s.title || s.language || 'Subtitles', s.language || '').catch(() => {});
     pendingSubs = [];
     emitState();
@@ -467,6 +478,7 @@ function start(url, ua, startPos, live, isRetry = false) {
     if (props.speed !== 1) setSpeed(1);
   }
   bufferingSince = Date.now();
+  loaded = false;
   const token = ++loadToken;
   const item = nowPlaying && nowPlaying.type === 'vod' ? nowPlaying.item : null;
   const headers = item && item.headers ? Object.entries(item.headers).map(([k, v]) => `${k}: ${v}`) : [];
