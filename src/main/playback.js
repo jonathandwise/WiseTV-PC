@@ -33,6 +33,8 @@ let loadToken = 0;
 let bufferingSince = 0;
 let retryTimer = null;
 let loaded = false; // the current stream has opened
+let gaveUp = false; // it stopped with a message: nothing is loading any more
+let lastTimePos = 0; // where the current stream got to (mpv forgets it when a stream fails)
 let pendingSubs = [];
 let resizeMode = 'fit';
 const props = { seekable: false, 'partially-seekable': false, 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
@@ -47,7 +49,7 @@ function emitState() {
 }
 
 function state() {
-  const buffering = !!nowPlaying && !props.pause && (props['paused-for-cache'] || (props['core-idle'] && !props['idle-active']) || props.seeking || props['idle-active']);
+  const buffering = !!nowPlaying && !gaveUp && !props.pause && (props['paused-for-cache'] || (props['core-idle'] && !props['idle-active']) || props.seeking || props['idle-active']);
   return {
     nowPlaying,
     viaRelay,
@@ -138,7 +140,8 @@ function init(m) {
       const buf = props['paused-for-cache'] || (props['core-idle'] && !props.pause);
       bufferingSince = buf ? bufferingSince || Date.now() : 0;
     }
-    if (name === 'time-pos' && value != null) bufferingSince = 0;
+    if (name === 'time-pos' && value != null) { bufferingSince = 0; lastTimePos = value; }
+    if (name === 'seeking' && !value) inStreamJump = null;
     emitState();
   });
   mpv.on('event', onEvent);
@@ -158,6 +161,7 @@ function watchdog() {
     log.i('player stalled, reconnecting');
     scheduleRetry(nowPlaying);
   }
+  if (catchUpItem()) watchCatchUp();
 }
 
 function onEvent(ev) {
@@ -168,22 +172,25 @@ function onEvent(ev) {
     log.i(`player end-file reason=${ev.reason} error=${ev.file_error || ''} live=${currentLive}`);
     if (src.type === 'live') {
       scheduleRetry(src);
+    } else if (ev.reason === 'eof' && carryOnCatchUp()) {
+      // (asked for the rest)
     } else if (ev.reason === 'eof') {
       saveProgress({ finished: true });
       emitEvent({ type: 'ended' });
-    } else if (src.item.kind === 'catchup' && !loaded && retries < 2) {
-      // Providers often refuse a new stream for a moment after the previous one stops.
-      retries++;
-      const url = currentUrl;
-      clearTimeout(retryTimer);
-      retryTimer = setTimeout(() => { if (nowPlaying === src && currentUrl === url) start(url, currentUa, 0, false, true); }, 1000 * retries);
-    } else if (src.item.kind === 'catchup' && !loaded) {
-      emitEvent({ type: 'error', message: `${catchup.NOT_THERE} If something else is using your connection, stop it and try again.` });
+    } else if (src.item.kind === 'catchup') {
+      // Providers often refuse a new stream for a moment after the previous one stops: ask again.
+      if (!leaveStream() && !retryCatchUp()) {
+        gaveUp = true;
+        emitState();
+        emitEvent({ type: 'error', message: loaded || catchUpOffsetMs > 0 ? catchup.NOT_SENDING : `${catchup.NOT_THERE} If something else is using your connection, stop it and try again.` });
+      }
     } else {
+      gaveUp = true;
+      emitState();
       emitEvent({ type: 'error', message: friendly(ev.file_error) });
     }
   } else if (ev.event === 'file-loaded') {
-    retries = 0;
+    if (!catchUpItem()) retries = 0; // (a past program's tries are counted per spot: retryCatchUp)
     loaded = true;
     for (const s of pendingSubs) mpv.command('sub-add', s.url, 'auto', s.title || s.language || 'Subtitles', s.language || '').catch(() => {});
     pendingSubs = [];
@@ -254,7 +261,8 @@ function playVod(item, startMs) {
   nowPlaying = { type: 'vod', item };
   log.i(`play kind=${item.kind} title=${item.title} [${item.subtitle || ''}] from=${Math.round(startMs / 1000)}s`);
   catchUpOffsetMs = 0;
-  catchUpTurn++;
+  catchUpStuckAt = 0;
+  catchUpEndedAt = -60000;
   start(item.url, item.userAgent, item.kind === 'catchup' ? 0 : startMs, false);
   startProgressSaver();
   emitState();
@@ -315,6 +323,11 @@ async function unpark() {
 
 function togglePause() {
   if (!mpv || !nowPlaying) return;
+  if (catchUpItem() && props['idle-active']) {
+    // It stopped with a message: ask the provider again. (A jump on its way plays by itself.)
+    if (!catchUpJumping) jumpCatchUp(positionMs(), positionMs());
+    return;
+  }
   if (nowPlaying.type === 'live') setShiftAnchor(liveBehind(), !props.pause);
   mpv.set('pause', !props.pause).catch(() => {});
 }
@@ -324,46 +337,145 @@ function togglePause() {
 // the program from a later minute (forward: the next whole minute, back: the one before).
 let catchUpOffsetMs = 0; // where the current catch-up stream starts within its program
 let catchUpTurn = 0; // counts catch-up starts and jumps, so a jump whose address arrives late can't replace a newer one
+let catchUpJumping = false; // a jump is on its way: its stream hasn't started yet
+let inStreamJump = null; // a jump made within the stream itself that isn't playing yet: { from, to, at }
+const noInStreamJumps = new Set(); // playlists whose streams say they can be jumped in, but got stuck on it (until WiseTV closes)
+let catchUpStuckAt = 0; // where the program last got stuck, so a spot that keeps getting stuck isn't tried forever
+let catchUpEndedAt = -60000; // where the provider's stream last ended before the program did (carryOnCatchUp)
+let catchUpLoaded = { bytes: 0, at: 0 }; // when more of it last arrived
 let catchUpJumper = null; // async (item, minute) -> url, set by api.js
 function setCatchUpJumper(fn) { catchUpJumper = fn; }
 function catchUpItem() { return nowPlaying && nowPlaying.type === 'vod' && nowPlaying.item.kind === 'catchup' ? nowPlaying.item : null; }
-function positionMs() { return (catchUpItem() ? catchUpOffsetMs : 0) + (props['time-pos'] || 0) * 1000; }
+function positionMs() { 
+  if (!catchUpItem()) return (props['time-pos'] || 0) * 1000;
+  return catchUpOffsetMs + (catchUpJumping ? 0 : props['time-pos'] ?? lastTimePos) * 1000;
+}
 function durationMs() { const c = catchUpItem(); return c && c.durationHint > 0 ? c.durationHint : (props.duration || 0) * 1000; }
 
-function jumpCatchUp(targetMs, forward) {
+/** False: there's nothing to jump to. */
+function jumpCatchUp(targetMs, fromMs, isRetry = false) {
   const item = catchUpItem();
-  if (!item || !catchUpJumper) return;
-  const last = Math.max(0, Math.floor((item.durationHint - 1) / 60000));
-  let minute = Math.max(0, Math.min(last, forward ? Math.ceil(targetMs / 60000) : Math.floor(targetMs / 60000)));
-  if (forward && minute * 60000 <= positionMs()) minute = Math.min(last, minute + 1);
+  if (!item || !catchUpJumper) return false;
+  const minute = catchup.jumpMinute(fromMs, targetMs, item.program.start, item.program.stop);
+  if (minute == null) {
+    log.i(`catchup has nothing further on than ${Math.round(fromMs / 1000)}s`);
+    return false;
+  }
   catchUpOffsetMs = minute * 60000;
+  catchUpJumping = true;
+  gaveUp = false;
+  inStreamJump = null;
   const turn = ++catchUpTurn;
-  log.i(`catchup jump to=${Math.round(targetMs / 1000)}s minute=${minute}`);
+  log.i(`catchup jump to=${Math.round(targetMs / 1000)}s minute=${minute}${isRetry ? ` again=${retries}` : ''}`);
   const ua = currentUa;
+  loadToken++;
   if (mpv) mpv.command('stop').catch(() => {});
-  catchUpJumper(item, minute).then((url) => {
-    if (catchUpItem() && catchUpItem().key === item.key && turn === catchUpTurn) start(url, ua, 0, false);
-  }).catch((e) => {
-    log.i(`catchup jump failed: ${e.message}`);
-    emitEvent({ type: 'error', message: e.message || "Catch-up didn't work" });
-  });
+  emitState();
+  clearTimeout(retryTimer);
+  // A moment for more presses, and for the provider to see that the previous stream has stopped (many
+  // allow one at a time). Longer each time it has to be asked again.
+  retryTimer = setTimeout(async () => {
+    const current = () => turn === catchUpTurn && catchUpItem() && catchUpItem().key === item.key;
+    try {
+      const url = await catchUpJumper(item, minute);
+      if (current()) start(url, ua, 0, false, isRetry);
+    } catch (e) {
+      log.i(`catchup jump failed: ${e.message}`);
+      if (!current()) return;
+      catchUpJumping = false;
+      gaveUp = true;
+      emitState();
+      emitEvent({ type: 'error', message: e.message || "Catch-up didn't work" });
+    }
+  }, isRetry ? 1000 * retries : 400);
+  return true;
+}
+
+/** A jump within the stream got stuck or failed: ask for that part of the program instead, now and from now on. */
+function leaveStream() {
+  const jump = inStreamJump;
+  if (!jump) return false;
+  noInStreamJumps.add(catchUpItem().playlistId);
+  return jumpCatchUp(jump.to, jump.from) || jumpCatchUp(jump.to, jump.to);
+}
+
+/** Asks the provider again from the minute the program is at: at most twice for the same spot. */
+function retryCatchUp() {
+  const at = positionMs();
+  if (at > catchUpStuckAt + 90000) retries = 0; // it played on since it was last stuck
+  if (retries >= 2) return false;
+  retries++;
+  catchUpStuckAt = at;
+  return jumpCatchUp(at, at, true);
+}
+
+/**
+ * A past program's stream ended. Well before the program does, the connection broke or the provider cut
+ * it short (or, for a program still on, had only saved that much when it was asked): ask for the rest.
+ * Not when it ended at this spot before: then that's all there is.
+ */
+function carryOnCatchUp() {
+  const item = catchUpItem();
+  if (!item) return false;
+  const at = positionMs();
+  const left = Math.min(item.program.stop, Date.now()) - item.program.start - at;
+  if (left < 300000 || Math.abs(at - catchUpEndedAt) < 60000) return false;
+  catchUpEndedAt = at;
+  log.i(`catchup ended early at=${Math.round(at / 1000)}s`);
+  return jumpCatchUp(at, at);
+}
+
+/** Every second: a past program that's loading, with nothing arriving for a while, is asked for again. */
+function watchCatchUp() {
+  const now = Date.now();
+  const cache = props['demuxer-cache-state'];
+  const bytes = (cache && cache['fw-bytes']) || 0;
+  if (bytes > catchUpLoaded.bytes) catchUpLoaded.at = now;
+  catchUpLoaded.bytes = bytes;
+  if (props.pause || catchUpJumping || props['idle-active']) return;
+  if (inStreamJump) {
+    if (now - inStreamJump.at < 8000 || now - catchUpLoaded.at < 8000) return;
+    if (!props.seeking && !props['core-idle']) { inStreamJump = null; return; }
+  } else {
+    // Longer each time, in case the provider is just slow to start.
+    const wait = [10000, 15000, 25000][Math.min(2, retries)];
+    if (!bufferingSince || now - bufferingSince < wait || now - catchUpLoaded.at < wait) return;
+  }
+  log.i(`catchup stuck at=${Math.round(positionMs() / 1000)}s loading`);
+  bufferingSince = 0;
+  if (leaveStream() || retryCatchUp()) return;
+  loadToken++;
+  mpv.command('stop').catch(() => {});
+  gaveUp = true;
+  emitState();
+  emitEvent({ type: 'error', message: catchup.NOT_SENDING });
 }
 
 function seekTo(ms) {
   if (!mpv || !nowPlaying) return;
   const target = Math.max(0, ms);
-  if (catchUpItem() && !(props.seekable && !props['partially-seekable'])) {
-    // Back within what mpv has kept: a plain seek. Anything else: ask the provider.
-    const inStream = target - catchUpOffsetMs;
-    const ranges = props['demuxer-cache-state'] && props['demuxer-cache-state']['seekable-ranges'] || [];
-    if (inStream >= 0 && ranges.some((r) => inStream / 1000 >= r.start && inStream / 1000 <= r.end)) {
-      mpv.command('seek', inStream / 1000, 'absolute').catch(() => {});
-    } else {
-      jumpCatchUp(target, target > positionMs());
-    }
+  const item = catchUpItem();
+  if (!item) {
+    mpv.command('seek', target / 1000, 'absolute').catch(() => {});
     return;
   }
-  mpv.command('seek', (target - (catchUpItem() ? catchUpOffsetMs : 0)) / 1000, 'absolute').catch(() => {});
+  // Within what mpv already holds: a plain jump. Elsewhere only if the provider's stream can really be
+  // jumped in (most can't), else ask the provider for that part.
+  const from = positionMs();
+  const inStream = target - catchUpOffsetMs;
+  const ranges = props['demuxer-cache-state'] && props['demuxer-cache-state']['seekable-ranges'] || [];
+  const held = ranges.some((r) => inStream / 1000 >= r.start && inStream / 1000 <= r.end);
+  const left = Math.min(item.program.stop, Date.now()) - item.program.start - catchUpOffsetMs;
+  const whole = props.seekable && !props['partially-seekable'] && !noInStreamJumps.has(item.playlistId)
+    // (A stream that isn't about as long as what's left of the program has a broken clock.)
+    && Math.abs((props.duration || 0) * 1000 - left) < 180000;
+  if (!catchUpJumping && !props['idle-active'] && inStream >= 0 && (held || whole)) {
+    log.i(`catchup seek to=${Math.round(target / 1000)}s in the stream`);
+    if (!held) inStreamJump = { from, to: target, at: Date.now() };
+    mpv.command('seek', inStream / 1000, 'absolute').catch(() => {});
+  } else {
+    jumpCatchUp(target, from);
+  }
 }
 
 function seekBy(ms) {
@@ -474,6 +586,8 @@ function start(url, ua, startPos, live, isRetry = false) {
   currentUrl = url;
   currentUa = ua;
   currentLive = live;
+  catchUpJumping = false;
+  catchUpLoaded = { bytes: 0, at: 0 };
   if (!isRetry) {
     retries = 0;
     connCheckDone = false;
@@ -482,6 +596,8 @@ function start(url, ua, startPos, live, isRetry = false) {
   }
   bufferingSince = Date.now();
   loaded = false;
+  gaveUp = false;
+  lastTimePos = 0;
   const token = ++loadToken;
   const item = nowPlaying && nowPlaying.type === 'vod' ? nowPlaying.item : null;
   const headers = item && item.headers ? Object.entries(item.headers).map(([k, v]) => `${k}: ${v}`) : [];
@@ -587,6 +703,9 @@ function releaseLease() {
 
 /** Saves where the current title got to and tells Plex to stop converting it. */
 function endCurrent() {
+  catchUpTurn++;
+  catchUpJumping = false;
+  inStreamJump = null;
   saveProgress({ stopping: true });
   clearInterval(progressTimer);
   progressTimer = null;

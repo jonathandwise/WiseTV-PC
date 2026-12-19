@@ -60,9 +60,24 @@ function shift(text, minutes) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}:${p(d.getUTCHours())}-${p(d.getUTCMinutes())}`;
 }
 
+/**
+ * Which minute of a program (from `start` to `stop`) to ask the provider for, to jump from `fromMs` to
+ * `targetMs`, both counted from its start: going forward the next whole minute, going back (or staying)
+ * the one it's in. Never past the program's last minute or, when it's still on, the last one the
+ * provider has finished saving. Null: there's nothing further on to jump to.
+ */
+function jumpMinute(fromMs, targetMs, start, stop, now = Date.now()) {
+  const last = Math.max(0, Math.min(Math.floor((stop - start - 1) / 60000), Math.floor((now - start) / 60000) - 1));
+  if (targetMs <= fromMs) return Math.min(last, Math.floor(Math.max(0, targetMs) / 60000));
+  const minute = Math.min(last, Math.ceil(targetMs / 60000));
+  return minute * 60000 > fromMs ? minute : null;
+}
+
 const styles = new Map(); // playlist id -> address style the server takes ('path' | 'php')
+const starts = new Map(); // programs' starts in the provider's clock, as found in its listings: a jump needn't fetch them again
 
 const NOT_THERE = "The provider didn't have this program. It may be older than the channel's catch-up, or not saved.";
+const NOT_SENDING = "Your provider isn't sending this part of the program. Try again in a moment, or jump to another part.";
 const REFUSED = 'The provider refused this stream. Your connection limit may be reached.';
 const REFUSALS = [401, 403, 429]; // "not allowed (now)", as opposed to not having the program
 
@@ -74,13 +89,17 @@ const REFUSALS = [401, 403, 429]; // "not allowed (now)", as opposed to not havi
  * a program, the player says so.
  */
 async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMinutes = 0) {
-  let start = null;
-  try {
-    const rows = await programs(api, pid, channel);
-    const match = rows.find((r) => Math.abs(r.start - program.start) < 90000);
-    if (match) start = fromServerText(match.serverStart);
-  } catch (e) {
-    log.i(`catchup listings failed: ${e.message}`);
+  const key = `${pid}:${channel.streamKey}:${program.start}`;
+  let start = starts.get(key) || null;
+  if (!start) {
+    try {
+      const rows = await programs(api, pid, channel);
+      const match = rows.find((r) => Math.abs(r.start - program.start) < 90000);
+      if (match) start = fromServerText(match.serverStart);
+      if (start) starts.set(key, start);
+    } catch (e) {
+      log.i(`catchup listings failed: ${e.message}`);
+    }
   }
   if (!start) start = inZone(program.start, timezone);
   const total = Math.max(1, Math.ceil((program.stop - program.start) / 60000));
@@ -115,4 +134,4 @@ async function urlFor(api, pid, channel, program, timezone, ext = 'ts', offsetMi
   throw new Error(REFUSALS.includes(answer) ? REFUSED : NOT_THERE);
 }
 
-module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, DAY, NOT_THERE };
+module.exports = { programs, canWatch, urlFor, inZone, fromServerText, shift, jumpMinute, DAY, NOT_THERE, NOT_SENDING };
