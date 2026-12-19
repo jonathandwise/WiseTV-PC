@@ -12,6 +12,8 @@ import { VodBrowser, MovieDetail, SeriesDetail, PlexMovie, PlexShow } from './vo
 import { RecordingsScreen } from './recordings';
 import { SearchScreen } from './search';
 import { SettingsScreen, PlaylistsScreen, ManageGroupsScreen, HiddenChannelsScreen, AddPlaylistScreen } from './settings';
+import { BackupScreen } from './backup';
+import { ReorderFavoritesScreen } from './favorites';
 import { ProgramDialog, CatchUpDialog, BlockedDialog, TookOverDialog, UpdateDialog } from './dialogs';
 
 const SECTIONS = [
@@ -77,6 +79,8 @@ function Screen({ s }) {
     case 'playlists': return <PlaylistsScreen />;
     case 'manageGroups': return <ManageGroupsScreen playlistId={s.playlistId} kind={s.kind} firstRun={!!s.firstRun} />;
     case 'hiddenChannels': return <HiddenChannelsScreen playlistId={s.playlistId} />;
+    case 'backup': return <BackupScreen />;
+    case 'reorderFavorites': return <ReorderFavoritesScreen playlistId={s.playlistId} channelId={s.channelId} />;
     case 'addPlaylist': return <AddPlaylistScreen editId={s.editId} firstRun={!!s.firstRun} tab={s.tab} />;
     default: return <CenterMessage title="Unknown screen" />;
   }

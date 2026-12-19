@@ -247,8 +247,11 @@ async function remove(id) {
 }
 
 function addSeriesRule(ch, p) {
-  if (db.get('SELECT id FROM rules WHERE playlistId = ? AND title = ? COLLATE NOCASE AND epgKey IS ? LIMIT 1', ch.playlistId, p.title, p.epgKey)) {
-    return 'This series is already being recorded';
+  const existing = db.get('SELECT * FROM rules WHERE playlistId = ? AND title = ? COLLATE NOCASE AND epgKey IS ? LIMIT 1', ch.playlistId, p.title, p.epgKey);
+  if (existing && existing.enabled) return 'This series is already being recorded';
+  if (existing) {
+    setRulePaused(existing.id, false);
+    return 'Recording this series again';
   }
   db.insert('rules', {
     playlistId: ch.playlistId, title: p.title, epgKey: p.epgKey, channelName: ch.name, skipRepeats: 1, keepLast: 5,
@@ -269,11 +272,27 @@ function updateRule(rule) {
   rules.apply();
 }
 
-function deleteRule(ruleId) {
+/**
+ * Pauses a series rule: its upcoming recordings are taken off the schedule (one that's in progress
+ * carries on) and nothing new is added until it's resumed, which schedules them again.
+ */
+function setRulePaused(ruleId, paused) {
+  db.run('UPDATE rules SET enabled = ? WHERE id = ?', paused ? 0 : 1, ruleId);
+  if (paused) dropUpcoming(ruleId);
+  else rules.apply();
+  db.changed('rules', 'recordings');
+  log.i(`rule ${paused ? 'paused' : 'resumed'} id=${ruleId} upcoming=${db.get("SELECT COUNT(*) AS n FROM recordings WHERE ruleId = ? AND status = 'scheduled'", ruleId).n}`);
+}
+
+function dropUpcoming(ruleId) {
   for (const r of db.all("SELECT id FROM recordings WHERE ruleId = ? AND status = 'scheduled'", ruleId)) {
     cancelTimer(r.id);
     db.run('DELETE FROM recordings WHERE id = ?', r.id);
   }
+}
+
+function deleteRule(ruleId) {
+  dropUpcoming(ruleId);
   db.run('DELETE FROM rules WHERE id = ?', ruleId);
   db.changed('rules', 'recordings');
 }
@@ -302,6 +321,6 @@ function stopAll(reason) {
 }
 
 module.exports = {
-  init, rules, schedule, startNow, rescheduleAll, record, stop, cancel, remove, addSeriesRule, updateRule, deleteRule,
+  init, rules, schedule, startNow, rescheduleAll, record, stop, cancel, remove, addSeriesRule, updateRule, setRulePaused, deleteRule,
   conflicts, stopAll, episodeKey, get activeCount() { return active.size; },
 };

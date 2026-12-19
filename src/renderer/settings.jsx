@@ -45,6 +45,7 @@ export function SettingsScreen() {
       <SettingRow title="Update playlist and TV guide now" subtitle={sync.status || (p ? `Channels updated ${when(p.lastSync)}  ·  guide ${when(p.lastEpgSync)}` : null)}
         onClick={() => { call('sync.refreshAll', true); showToast('Updating in the background…'); }} />
       <SettingRow title="Update automatically every" value={`${s.refreshHours} hours`} onClick={() => setSetting('refreshHours', cycle([6, 12, 24, 48], s.refreshHours))} />
+      <SettingRow title="Back up and restore" subtitle="Save playlists, favorites, series rules and settings in a file, or put them back" onClick={() => nav.push({ name: 'backup' })} />
 
       <SectionHeader>Plex</SectionHeader>
       {!pl ? null : !pl.linked ? (
@@ -63,6 +64,7 @@ export function SettingsScreen() {
 
       <SectionHeader>Channels & guide</SectionHeader>
       <SettingRow title="Channel groups" subtitle="Show or hide groups. Hidden groups aren't loaded into the guide." onClick={() => nav.push({ name: 'manageGroups', playlistId: pid, kind: 'live' })} />
+      <SettingRow title="Order of favorites" subtitle="Put your favorite channels in the order you like" onClick={() => nav.push({ name: 'reorderFavorites', playlistId: pid })} />
       <SettingRow title="Hidden channels" onClick={() => nav.push({ name: 'hiddenChannels', playlistId: pid })} />
       <SettingRow title="Movie categories" onClick={() => nav.push({ name: 'manageGroups', playlistId: pid, kind: 'movie' })} />
       <SettingRow title="Series categories" onClick={() => nav.push({ name: 'manageGroups', playlistId: pid, kind: 'series' })} />
@@ -363,7 +365,9 @@ export function AddPlaylistScreen({ editId, firstRun, tab }) {
         {error ? <div class="warn mt12">{error}</div> : null}
         <div class="row gap10 mt18">
           <Btn primary disabled={!!busy} onClick={submit}>{busy ? busyText : editing ? 'Save' : 'Add playlist'}</Btn>
-          {!firstRun ? <Btn disabled={!!busy} onClick={() => nav.pop()}>Cancel</Btn> : null}
+          {!firstRun ? <Btn disabled={!!busy} onClick={() => nav.pop()}>Cancel</Btn>
+            // The only way to restore on a new PC: without a playlist there are no Settings yet.
+            : <Btn disabled={!!busy} onClick={() => nav.push({ name: 'backup' })}>Restore a backup</Btn>}
         </div>
         {!editing ? <div class="small muted mt18">Use the same login as on your Fire Stick. Your provider allows a set number of connections, so the PC and the Fire Stick may not be able to play at the same time.</div> : null}
         </>)}

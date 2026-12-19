@@ -10,6 +10,7 @@ const connections = require('./connections');
 const recordings = require('./recordings');
 const playback = require('./playback');
 const storage = require('./storage');
+const backup = require('./backup');
 const log = require('./log');
 const { loginTryingVariants } = require('./xtream');
 
@@ -191,6 +192,12 @@ const handlers = {
   'sync.refreshAll': (force) => { sync.refreshAll(force); return true; },
   'sync.state': () => sync.state,
 
+  // ---------------------------------------------------------------- backup
+  'backup.save': (path, password) => backup.save(path, password, require('electron').app.getVersion()),
+  'backup.open': (path) => backup.open(path),
+  'backup.unlock': (password) => backup.unlock(password),
+  'backup.restore': (typed) => backup.restore(typed),
+
   // ---------------------------------------------------------------- guide
   'guide.groups': (pid) => db.all("SELECT * FROM channel_groups WHERE playlistId = ? AND kind = 'live' AND hidden = 0 ORDER BY sortIndex", pid),
   'guide.channels': (pid, group) => {
@@ -226,6 +233,14 @@ const handlers = {
     db.run('UPDATE channels SET favorite = ?, favOrder = ? WHERE id = ?', ch.favorite ? 0 : 1, order, id);
     db.changed('channels');
     return { favorite: !ch.favorite, name: ch.name };
+  },
+  'favorites.channels': (pid) => db.all('SELECT * FROM channels WHERE playlistId = ? AND favorite = 1 ORDER BY favOrder, sortIndex', pid),
+  /** Puts favorite channels in the order of `ids`. */
+  'favorites.reorder': (ids) => {
+    db.tx(() => ids.forEach((id, i) => db.run('UPDATE channels SET favOrder = ? WHERE id = ?', i + 1, id)));
+    db.changed('channels');
+    log.i('favorites reordered');
+    return true;
   },
   'channels.setHidden': (id, hidden) => { db.run('UPDATE channels SET hidden = ? WHERE id = ?', hidden ? 1 : 0, id); db.changed('channels'); return true; },
   'channels.hidden': (pid) => db.all('SELECT * FROM channels WHERE playlistId = ? AND hidden = 1 ORDER BY sortIndex', pid),
@@ -431,6 +446,7 @@ const handlers = {
   'rec.delete': (id) => recordings.remove(id),
   'rec.addSeriesRule': (ch, p) => recordings.addSeriesRule(ch, p),
   'rec.updateRule': (rule) => { recordings.updateRule(rule); return true; },
+  'rec.pauseRule': (id, paused) => { recordings.setRulePaused(id, paused); return true; },
   'rec.deleteRule': (id) => { recordings.deleteRule(id); return true; },
   'rec.stopAndWait': async (id) => {
     if (id != null) {

@@ -277,6 +277,8 @@ function applyLoginItem() {
 
 // ---------------------------------------------------------------- IPC
 
+const BACKUP_FILES = [{ name: 'WiseTV backup', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }];
+
 function registerIpc() {
   const api = require('./api');
   ipcMain.handle('call', (_e, method, args) => api.call(method, args));
@@ -323,6 +325,15 @@ function registerIpc() {
         return true;
       case 'chooseFolder': {
         const r = dialog.showOpenDialogSync(videoWin, { title: 'Choose where to save recordings', properties: ['openDirectory', 'createDirectory'], defaultPath: arg || undefined });
+        return r && r[0] ? r[0] : null;
+      }
+      case 'chooseBackupToSave': {
+        if (process.env.WISETV_FILE_DIALOG) return process.env.WISETV_FILE_DIALOG; // test hook: no dialog
+        return dialog.showSaveDialogSync(videoWin, { title: 'Save a backup', defaultPath: path.join(app.getPath('documents'), String(arg)), filters: BACKUP_FILES }) || null;
+      }
+      case 'chooseBackupToOpen': {
+        if (process.env.WISETV_FILE_DIALOG) return process.env.WISETV_FILE_DIALOG;
+        const r = dialog.showOpenDialogSync(videoWin, { title: 'Choose a backup to restore', properties: ['openFile'], filters: BACKUP_FILES });
         return r && r[0] ? r[0] : null;
       }
       default:

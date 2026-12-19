@@ -21,9 +21,10 @@ Never delete or re-use a published version: apps compare version numbers, so a r
 - `src/main/` – main process. `main.js` (windows, tray, IPC), `api.js` (every call the UI makes), `db.js`
   (node:sqlite), `playlists.js`/`xtream.js`/`m3u.js`/`epg.js`/`sync.js` (playlist + guide import), `presets.js`
   (free playlists), `plex.js`, `recordings.js`/`recorder.js`/`hls.js`/`relay.js`/`connections.js` (recording and the
-  provider connection limit), `mpv.js`/`playback.js` (player), `updater.js` (GitHub update check).
+  provider connection limit), `mpv.js`/`playback.js` (player), `updater.js` (GitHub update check), `backup.js` (makes and restores backups)
+  and `backupfile.js` (the file format, the same as `BackupFile.kt` in the Fire TV and phone apps: keep them in step).
 - `src/renderer/` – interface (Preact, bundled by `build.js` to `dist/`). `guide.jsx`, `player.jsx`, `vod.jsx`,
-  `recordings.jsx`, `search.jsx`, `settings.jsx`, `dialogs.jsx`, `app.jsx` (shell), `store.js` (state/actions).
+  `recordings.jsx`, `search.jsx`, `settings.jsx`, `dialogs.jsx`, `backup.jsx`, `favorites.jsx`, `app.jsx` (shell), `store.js` (state/actions).
 - Video: mpv draws into the main (framed) window; the interface is a frameless child window on top. "transparent"
   mode lets the picture show through; "shape" mode (Settings → Video drawing → Compatibility) clips the window.
 - `package-win.js` + `installer.nsi` – Windows build (runs on Linux: needs `zip`, `makensis`, `7z`).
@@ -33,7 +34,7 @@ Never delete or re-use a published version: apps compare version numbers, so a r
 `npm start` needs mpv on PATH (`apt-get install mpv`) and a display (Xvfb). Useful environment variables:
 `WISETV_USER_DATA` (separate profile), `WISETV_MPV_ARGS="--vo=x11 --ao=null"`, `WISETV_OVERLAY=shape`,
 `WISETV_PLEX_TV` (mock plex.tv), `WISETV_UPDATE_URL` (fake release JSON), `WISETV_PRESETS_JSON` (test presets),
-`WISETV_DEBUG=1`. The Fire TV repo's `ci/mock_server.py` + `ci/make_media.sh` provide a mock Xtream/Plex server.
+`WISETV_FILE_DIALOG=<path>` (the backup screen uses this file instead of showing a file dialog), `WISETV_DEBUG=1`. The Fire TV repo's `ci/mock_server.py` + `ci/make_media.sh` provide a mock Xtream/Plex server.
 
 User data on Windows: `%APPDATA%\WiseTV` (settings.json, wisetv.db, wisetv.log, mpv.log). Recordings: `Videos\WiseTV`.
 

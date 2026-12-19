@@ -2,6 +2,12 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.6.0
+- New: back up and restore (Settings, under Playlists). Saves your playlists, favorites, hidden groups, series rules and settings in a file, and puts them back from one. A backup also works in WiseTV on a Fire TV or phone, and the other way around. Add a backup password to save your logins too, locked with it
+- New: put your favorite channels in your own order (Settings > Order of favorites, or "Move in favorites" in a favorite's menu)
+- New: pause a series rule without deleting it (Recordings > Series rules). Its upcoming recordings come off the schedule until you resume it
+- Favorites you add, remove or move while a playlist is updating are no longer lost
+
 ## 1.5.6
 - Recordings of HLS channels (most of the free channels, for example) no longer repeat or skip a few seconds when the connection drops. A channel whose stream ends is no longer recorded over and over
 - Channel groups: leaving the screen with Esc or the mouse's back button now loads the guide for groups you just turned on, the same as Done

@@ -213,7 +213,7 @@ export async function refreshPlaylists() {
   if (!list.length) {
     patch.playlistId = 0;
     const cur = current().name;
-    if (cur !== 'addPlaylist' && cur !== 'manageGroups') patch.nav = [{ name: 'addPlaylist', firstRun: true }];
+    if (cur !== 'addPlaylist' && cur !== 'manageGroups' && cur !== 'backup') patch.nav = [{ name: 'addPlaylist', firstRun: true }];
   } else {
     const active = list.find((p) => p.id === (state.playlistId || state.settings.activePlaylistId)) || list[0];
     patch.playlistId = active.id;

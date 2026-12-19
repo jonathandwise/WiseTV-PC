@@ -97,8 +97,14 @@ function replaceChannels(pid, channels, groups) {
     const hidden = new Set(db.all("SELECT categoryId FROM channel_groups WHERE playlistId = ? AND kind = 'live' AND hidden = 1", pid).map((r) => r.categoryId));
     db.run("DELETE FROM channel_groups WHERE playlistId = ? AND kind = 'live'", pid);
     db.insertMany('channel_groups', groups.map((g, i) => ({ playlistId: pid, kind: 'live', categoryId: g, name: g, hidden: hidden.has(g) ? 1 : 0, sortIndex: i })), 'INSERT OR REPLACE');
+    // Favorites and hidden channels as they are now: they may have been changed (or put in another order)
+    // while the list was downloading.
+    const marks = new Map(db.all('SELECT id, favorite, favOrder, hidden FROM channels WHERE playlistId = ? AND (favorite = 1 OR hidden = 1)', pid).map((m) => [m.id, m]));
     db.run('DELETE FROM channels WHERE playlistId = ?', pid);
-    const withId = channels.filter((c) => c.id);
+    const withId = channels.filter((c) => c.id).map((c) => {
+      const m = marks.get(c.id);
+      return { ...c, favorite: m ? m.favorite : 0, favOrder: m ? m.favOrder : c.favOrder, hidden: m ? m.hidden : 0 };
+    });
     const without = channels.filter((c) => !c.id).map(({ id, ...rest }) => rest);
     const cols = (c) => ({
       playlistId: c.playlistId, streamKey: c.streamKey, name: c.name, number: c.number, logo: c.logo ?? null,

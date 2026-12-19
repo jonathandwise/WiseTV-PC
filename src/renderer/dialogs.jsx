@@ -40,7 +40,8 @@ export function ProgramDialog({ menu, onDismiss }) {
     } else actions.push({ label: airing ? 'Record (from now)' : 'Record', onClick: () => act(() => call('rec.record', ch, p)) });
   }
   if (p && !loading) {
-    if (rule) actions.push({ label: 'Stop recording this series', danger: true, onClick: () => act(async () => { await call('rec.deleteRule', rule.id); return 'Series recording removed'; }) });
+    if (rule && !rule.enabled) actions.push({ label: 'Resume recording this series', detail: 'paused', onClick: () => act(async () => { await call('rec.pauseRule', rule.id, false); return `Recording ${rule.title} again`; }) });
+    if (rule) actions.push({ label: rule.enabled ? 'Stop recording this series' : 'Delete the series rule', danger: true, onClick: () => act(async () => { await call('rec.deleteRule', rule.id); return 'Series recording removed'; }) });
     else if (!finished) actions.push({ label: 'Record series', detail: 'every airing on this channel', onClick: () => act(() => call('rec.addSeriesRule', ch, p)) });
   }
   // Catch-up entries come after the recording ones, the same order as on Fire TV.
@@ -56,6 +57,7 @@ export function ProgramDialog({ menu, onDismiss }) {
   }
   if (ch.id > 0) {
     actions.push({ label: isFavorite(ch) ? 'Remove from favorites' : 'Add to favorites', detail: 'or press Space in the guide', onClick: () => { onDismiss(); toggleFavorite(ch); } });
+    if (isFavorite(ch)) actions.push({ label: 'Move in favorites', detail: 'change the order', onClick: () => { onDismiss(); nav.push({ name: 'reorderFavorites', playlistId: ch.playlistId, channelId: ch.id }); } });
     actions.push({ label: 'Hide this channel', onClick: () => act(async () => { await call('channels.setHidden', ch.id, true); return `${ch.name} is hidden. Unhide it in Settings → Hidden channels.`; }) });
   }
   actions.push({ label: 'Close', onClick: onDismiss });

@@ -36,8 +36,8 @@ export function RecordingsScreen() {
         return (
           <Card key={rule.id} onClick={() => setOpenRule(rule)}>
             <div class="pad-row">
-              <div class="row-title">{rule.title}</div>
-              <div class="small dim">{[rule.channelName || 'Any channel', `${count} upcoming`, `${kept} recorded`, rule.keepLast > 0 ? `keeps last ${rule.keepLast}` : 'keeps all', rule.skipRepeats ? 'skips repeats' : 'records repeats'].join('  ·  ')}</div>
+              <div class={`row-title ${rule.enabled ? '' : 'dim'}`}>{rule.title}</div>
+              <div class="small dim">{[rule.channelName || 'Any channel', rule.enabled ? `${count} upcoming` : 'paused', `${kept} recorded`, rule.keepLast > 0 ? `keeps last ${rule.keepLast}` : 'keeps all', rule.skipRepeats ? 'skips repeats' : 'records repeats'].join('  ·  ')}</div>
             </div>
           </Card>
         );
@@ -133,8 +133,12 @@ function RuleDialog({ rule, onDismiss }) {
   const update = (r) => call('rec.updateRule', r);
   return (
     <Dialog onDismiss={onDismiss}>
-      <DialogTitle title={rule.title} subtitle={rule.channelName || 'Any channel'} />
-      <MenuRow text="Keep" autoFocus detail={rule.keepLast === 0 ? 'All episodes' : `Last ${rule.keepLast}`} onClick={() => update({ ...rule, keepLast: next([0, 1, 2, 3, 5, 10, 20], rule.keepLast) })} />
+      <DialogTitle title={rule.title} subtitle={`${rule.channelName || 'Any channel'}${rule.enabled ? '' : '  ·  paused: nothing new is scheduled'}`} />
+      <MenuRow text={rule.enabled ? 'Pause this series' : 'Resume this series'} autoFocus detail={rule.enabled ? null : 'Paused'} onClick={async () => {
+        await call('rec.pauseRule', rule.id, !!rule.enabled);
+        showToast(rule.enabled ? 'Paused. Its upcoming recordings are off the schedule until you resume it.' : `Recording ${rule.title} again`, 6000);
+      }} />
+      <MenuRow text="Keep" detail={rule.keepLast === 0 ? 'All episodes' : `Last ${rule.keepLast}`} onClick={() => update({ ...rule, keepLast: next([0, 1, 2, 3, 5, 10, 20], rule.keepLast) })} />
       <MenuRow text="Skip repeats" detail={rule.skipRepeats ? 'On' : 'Off'} onClick={() => update({ ...rule, skipRepeats: !rule.skipRepeats })} />
       <MenuRow text="Start early" detail={`${rule.padBefore} min`} onClick={() => update({ ...rule, padBefore: next([0, 1, 2, 5, 10], rule.padBefore) })} />
       <MenuRow text="End late" detail={`${rule.padAfter} min`} onClick={() => update({ ...rule, padAfter: next([0, 2, 5, 10, 15, 30], rule.padAfter) })} />

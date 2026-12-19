@@ -56,6 +56,7 @@ img { display: block; }
 .small { font-size: 12.5px; }
 .accent { color: var(--accent); }
 .warn { color: var(--warn); }
+.good { color: var(--good); }
 .semibold { font-weight: 600; }
 .scroll-y { overflow-y: auto; }
 .center-abs { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
@@ -344,3 +345,15 @@ body.shape-mode .side-panel { background: var(--bg); }
   .live-controls .ctl-btn span { display: none; }
   .live-controls .ctl-volume { flex: 0 1 180px; min-width: 100px; }
 }
+
+/* Order of favorites. Row height + gap = ROW in favorites.jsx. */
+.fav-list { gap: 6px; }
+.fav-row { display: flex; align-items: center; gap: 14px; height: 44px; flex: 0 0 44px; box-sizing: border-box; padding: 0 16px; background: var(--panel); border: 1px solid transparent; border-radius: 8px; cursor: grab; user-select: none; touch-action: none; }
+.fav-row:hover { background: var(--panel2); }
+.fav-row.here { border-color: var(--accent); }
+.fav-row.held { background: var(--panel3); border-color: var(--accent); position: relative; z-index: 2; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
+.fav-list.dragging .fav-row { cursor: grabbing; }
+.fav-num { width: 28px; color: var(--muted); font-size: 13px; }
+.fav-logo { width: 46px; height: 30px; display: flex; align-items: center; }
+.fav-logo img { max-width: 100%; max-height: 100%; }
+.fav-grip { color: var(--muted); letter-spacing: -2px; }
