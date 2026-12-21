@@ -2,6 +2,12 @@
 
 The section for each version becomes the text of its GitHub release, which the app shows when it offers the update.
 
+## 1.7.1
+- If your provider suddenly sends an empty channel list, WiseTV keeps your channels, favorites and hidden groups
+- Series recordings: a rule records the channel you made it on, not another one that shares its guide
+- Scheduled recordings follow the guide when a program moves, and use your new Start early and End late minutes, or a new password, right away
+- Rewinding live TV can't fill your PC's disk anymore. After several hours on one channel, the picture may reload for a moment and rewind starts over
+
 ## 1.7.0
 - Catch-up lists go right up to the show that's on now. Many providers update their list only every few hours; WiseTV now fills in the rest
 - Catch-up and live TV are joined: in a show that's still on, jumping ahead as far as live TV switches to the channel. A mark on the bar shows where live is, and how far behind you are
