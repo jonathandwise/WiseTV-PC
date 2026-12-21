@@ -9,6 +9,9 @@ const storage = require('./storage');
 const plexNames = require('./plexnames');
 const log = require('./log');
 const Recorder = require('./recorder');
+const airings = require('./airings');
+
+const { episodeKey } = airings;
 
 const active = new Map(); // recording id -> Recorder
 const timers = new Map(); // recording id -> timeout
@@ -30,13 +33,6 @@ function updatePower() {
     powerSaveBlocker.stop(blocker);
     blocker = null;
   }
-}
-
-function episodeKey(p) {
-  if (!p) return '';
-  const sub = (p.subtitle || '').trim().toLowerCase();
-  const ep = (p.episode || '').trim().toLowerCase();
-  return sub || ep || '';
 }
 
 // ------------------------------------------------------------------ scheduler
@@ -120,12 +116,61 @@ function rescheduleAll() {
 
 // ------------------------------------------------------------------ rules
 
+/** Of the channels sharing a guide (SD, HD, 4K), the one called `name`, else the first. */
+const channelByEpg = (pid, epgKey, name) => db.get('SELECT * FROM channels WHERE playlistId = ? AND epgId = ? ORDER BY name = ? DESC, hidden, sortIndex LIMIT 1', pid, epgKey, name || '');
+
+/** The channel a recording is for, when its address isn't in the list anymore. */
+function channelOf(rec, pl) {
+  if (db.get('SELECT id FROM channels WHERE playlistId = ? AND url = ? LIMIT 1', pl.id, rec.streamUrl)) return null; // nothing to update
+  if (pl.type === 'xtream') {
+    const same = db.get('SELECT * FROM channels WHERE playlistId = ? AND streamKey = ? LIMIT 1', pl.id, airings.streamIdOf(rec.streamUrl));
+    // (The same number at another provider is another channel.)
+    if (same && (same.name.toLowerCase() === rec.channelName.toLowerCase() || rec.streamUrl.startsWith(`${pl.url.replace(/\/+$/, '')}/`))) return same;
+  }
+  return db.get('SELECT * FROM channels WHERE playlistId = ? AND name = ? ORDER BY epgId = ? DESC, hidden, sortIndex LIMIT 1', pl.id, rec.channelName, rec.epgKey || '') || null;
+}
+
+/**
+ * Upcoming recordings follow their program when the guide moves it, their rule when its minutes before
+ * and after change, and their channel when its address does (a new password, say).
+ */
+function refreshScheduled(out) {
+  const now = Date.now();
+  for (const rec of db.all("SELECT * FROM recordings WHERE status = 'scheduled'")) {
+    if (rec.start <= now) continue; // about to start, or waiting for the connection
+    const pl = db.get('SELECT * FROM playlists WHERE id = ?', rec.playlistId);
+    if (!pl) continue;
+    const rule = rec.ruleId ? db.get('SELECT * FROM rules WHERE id = ?', rec.ruleId) : null;
+    let p = null;
+    if (rec.epgKey) {
+      const day = airings.SAME_EPISODE_MS;
+      const guide = db.all('SELECT * FROM programs WHERE playlistId = ? AND gen = ? AND epgKey = ? AND stop > ? AND start <= ? ORDER BY start',
+        pl.id, pl.epgGen, rec.epgKey, rec.programStart - day, rec.programStart + day);
+      const taken = new Set(db.all('SELECT programStart FROM recordings WHERE playlistId = ? AND epgKey = ?', pl.id, rec.epgKey).map((r) => r.programStart));
+      p = airings.find(rec, guide, taken, now);
+    }
+    const ch = (rule && channelByEpg(pl.id, rec.epgKey, rule.channelName)) || channelOf(rec, pl);
+    const change = airings.changes(rec, p, ch, rule ? rule.padBefore : null, rule ? rule.padAfter : null);
+    if (!change) continue;
+    db.update('recordings', { id: rec.id, ...change });
+    const next = { ...rec, ...change };
+    out.push(next);
+    const min = (k) => Math.round((next[k] - rec[k]) / 60000);
+    log.i(`rec updated id=${rec.id} title=${rec.title} moved=${min('programStart')}min start=${min('start')}min stop=${min('stop')}min channel=${next.channelName}${next.streamUrl !== rec.streamUrl ? ' (new address)' : ''}`);
+  }
+}
+
 const rules = {
-  /** Turns series-recording rules into scheduled recordings for every matching airing in the guide. */
+  /**
+   * Turns series-recording rules into scheduled recordings for every matching airing in the guide, and
+   * keeps what's already scheduled in step with the guide, the channel list and the rules.
+   */
   apply() {
     const out = [];
+    const updated = [];
     const now = Date.now();
     db.tx(() => {
+      refreshScheduled(updated);
       for (const rule of db.all('SELECT * FROM rules WHERE enabled = 1')) {
         const pl = db.get('SELECT * FROM playlists WHERE id = ?', rule.playlistId);
         if (!pl) continue;
@@ -143,11 +188,11 @@ const rules = {
             seen.add(ek);
             if (db.get("SELECT COUNT(*) AS n FROM recordings WHERE ruleId = ? AND episodeKey = ? AND status IN ('scheduled','recording','completed')", rule.id, ek).n > 0) continue;
           }
-          const ch = db.get('SELECT * FROM channels WHERE playlistId = ? AND epgId = ? ORDER BY hidden, sortIndex LIMIT 1', pl.id, p.epgKey);
+          const ch = channelByEpg(pl.id, p.epgKey, rule.channelName); // the one the rule was made on, if it's still there
           if (!ch) continue;
           const rec = {
             playlistId: rule.playlistId, channelName: ch.name, channelLogo: ch.logo, streamUrl: ch.url, userAgent: ch.userAgent,
-            epgKey: p.epgKey, title: p.title, subtitle: [p.episode, p.subtitle].filter(Boolean).join(' · ') || null,
+            epgKey: p.epgKey, title: p.title, subtitle: airings.subtitleOf(p),
             description: p.description, episodeKey: ek, programStart: p.start, programStop: p.stop,
             start: p.start - rule.padBefore * 60000, stop: p.stop + rule.padAfter * 60000, status: 'scheduled',
             bytes: 0, ruleId: rule.id, createdAt: now,
@@ -157,8 +202,9 @@ const rules = {
         }
       }
     });
+    updated.forEach(schedule); // (replaces its timer)
     out.forEach(schedule);
-    if (out.length) db.changed('recordings');
+    if (out.length || updated.length) db.changed('recordings');
     return out.length;
   },
 };

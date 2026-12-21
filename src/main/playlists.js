@@ -70,6 +70,17 @@ class ChannelListBuilder {
     this.groups = new Set();
   }
 
+  /**
+   * There were channels, and now there isn't one: a provider having trouble, not a provider without
+   * channels. Replacing them would lose the favorites, hidden channels and hidden groups for good.
+   */
+  get lostEverything() { return this.list.length === 0 && this.old.size > 0; }
+
+  oldGroup(streamKey) {
+    const prev = this.old.get(streamKey);
+    return prev ? prev.groupName : null;
+  }
+
   add(c) {
     const prev = this.old.get(c.streamKey);
     const keepId = prev && !this.usedIds.has(prev.id);
@@ -149,6 +160,8 @@ async function syncXtream(pl, progress) {
   progress('Loading channels…');
   const liveCats = await api.categories('get_live_categories');
   const catNames = new Map(liveCats.map((c) => [c.id, c.name]));
+  // No group names this time (the provider had a hiccup): keep the ones from before, and which are hidden.
+  const oldGroups = liveCats.length ? [] : db.all("SELECT name FROM channel_groups WHERE playlistId = ? AND kind = 'live' ORDER BY sortIndex", pl.id).map((g) => g.name);
   const builder = new ChannelListBuilder(db.all('SELECT * FROM channels WHERE playlistId = ?', pl.id));
   const ext = settings.liveFormat;
   await api.eachItem('get_live_streams', (m) => {
@@ -160,7 +173,7 @@ async function syncXtream(pl, progress) {
       name: String(m.name || `Channel ${sid}`).trim(),
       number: Math.trunc(parseFloat(m.num)) || 0,
       logo: m.stream_icon && String(m.stream_icon).trim() ? String(m.stream_icon).trim() : null,
-      groupName: catNames.get(String(m.category_id)) || 'Uncategorized',
+      groupName: catNames.get(String(m.category_id)) || (!liveCats.length && builder.oldGroup(sid)) || 'Uncategorized',
       epgId: m.epg_channel_id ? String(m.epg_channel_id).trim().toLowerCase() : '',
       url: api.liveUrl(sid, ext),
       userAgent: pl.userAgent || null,
@@ -168,8 +181,9 @@ async function syncXtream(pl, progress) {
       archiveDays: String(m.tv_archive) === '1' ? Math.max(1, parseInt(m.tv_archive_duration, 10) || 1) : 0,
     });
   });
-  const groupOrder = [...new Set(liveCats.map((c) => c.name).concat([...builder.groups]))].filter((g) => builder.groups.has(g));
-  replaceChannels(pl.id, builder.build(), groupOrder);
+  const groupOrder = [...new Set(liveCats.map((c) => c.name).concat(oldGroups, [...builder.groups]))].filter((g) => builder.groups.has(g));
+  if (builder.lostEverything) log.i(`sync: the provider sent no channels, keeping the ones from before playlist=${pl.id}`);
+  else replaceChannels(pl.id, builder.build(), groupOrder);
   db.changed('channels', 'channel_groups');
   await yieldNow();
 
@@ -196,7 +210,8 @@ async function syncXtream(pl, progress) {
       if (batch.length >= 2000) { db.insertMany('vod', batch); batch = []; }
     });
     db.insertMany('vod', batch);
-    replaceGroups(pl.id, 'movie', categoriesWithFallback(vodCats, used));
+    // (With no movies at all, the categories stay: which ones are hidden would be forgotten otherwise.)
+    if (used.size) replaceGroups(pl.id, 'movie', categoriesWithFallback(vodCats, used));
     await yieldNow();
 
     progress('Loading series…');
@@ -220,7 +235,7 @@ async function syncXtream(pl, progress) {
       if (sBatch.length >= 2000) { db.insertMany('series', sBatch); sBatch = []; }
     });
     db.insertMany('series', sBatch);
-    replaceGroups(pl.id, 'series', categoriesWithFallback(seriesCats, sUsed));
+    if (sUsed.size) replaceGroups(pl.id, 'series', categoriesWithFallback(seriesCats, sUsed));
     vodOk = true;
   } catch (e) {
     log.i(`vod sync failed: ${e.message}`);
@@ -275,7 +290,7 @@ async function syncM3u(pl, progress) {
     throw new Error('No channels were found in this playlist.');
   }
   db.run('UPDATE playlists SET m3uEpgUrl = ? WHERE id = ?', headerEpg, pl.id);
-  replaceChannels(pl.id, builder.build(), [...builder.groups]);
+  if (!builder.lostEverything) replaceChannels(pl.id, builder.build(), [...builder.groups]);
   replaceGroups(pl.id, 'movie', [...vodGroups].map((g) => ({ id: g, name: g })));
   db.run('UPDATE playlists SET vodGen = ? WHERE id = ?', gen, pl.id);
   db.run('DELETE FROM vod WHERE playlistId = ? AND gen <> ?', pl.id, gen);

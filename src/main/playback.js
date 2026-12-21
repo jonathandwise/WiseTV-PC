@@ -11,6 +11,8 @@ const log = require('./log');
 const playlists = require('./playlists');
 const catchup = require('./catchup');
 const http = require('./http');
+const storage = require('./storage');
+const timeshiftDisk = require('./timeshiftdisk');
 const { inUseMessage } = require('./xtream');
 const { pathToFileURL } = require('url');
 
@@ -37,6 +39,9 @@ let gaveUp = false; // it stopped with a message: nothing is loading any more
 let lastTimePos = 0; // where the current stream got to (mpv forgets it when a stream fails)
 let pendingSubs = [];
 let resizeMode = 'fit';
+let timeshiftInMemory = false; // the disk is nearly full: what's kept of live TV stays in memory
+let diskFree = Infinity;
+let diskCheckedAt = 0;
 const props = { seekable: false, 'partially-seekable': false, 'demuxer-cache-state': null, pause: false, 'paused-for-cache': false, 'core-idle': true, 'time-pos': 0, duration: 0, 'track-list': [], 'video-params': null, volume: 100, mute: false, speed: 1, 'idle-active': true, 'seeking': false };
 
 function emitState() {
@@ -113,18 +118,29 @@ function toLive() {
 }
 
 /**
- * Sizes the timeshift buffer from the stream's bitrate, so it holds about the chosen minutes
- * (a 3 Mbps channel needs far less disk than an 8 Mbps one).
+ * Every few seconds of live TV: keeps the timeshift file from filling the disk (see timeshiftdisk.js).
+ * Starting the stream again is what makes mpv delete the file, so that's only done at live.
  */
-async function sizeTimeshift(token) {
-  if (!mpv || token !== loadToken || !currentLive) return;
-  const [v, a] = await Promise.all([mpv.get('video-bitrate').catch(() => 0), mpv.get('audio-bitrate').catch(() => 0)]);
-  const bps = (Number(v) || 0) + (Number(a) || 0);
-  if (!(bps > 0) || token !== loadToken) return;
-  const mib = Math.round(Math.min(4096, Math.max(256, (bps / 8) * settings.timeshiftMinutes * 60 * 1.15 / 1048576)));
-  await mpv.set('demuxer-max-back-bytes', `${mib}MiB`).catch(() => {});
-  await mpv.set('demuxer-max-bytes', `${mib}MiB`).catch(() => {});
-  log.i(`timeshift sized ${mib} MiB for ${settings.timeshiftMinutes} min at ${(bps / 1e6).toFixed(1)} Mbps`);
+async function checkTimeshiftDisk() {
+  const size = () => (props['demuxer-cache-state'] || {})['file-cache-bytes'] || 0;
+  if (!mpv || !mpv.ready || !nowPlaying || nowPlaying.type !== 'live' || !loaded || !(settings.timeshiftMinutes > 0)) return;
+  if (Date.now() - diskCheckedAt < 5000) return;
+  diskCheckedAt = Date.now();
+  const token = loadToken;
+  const free = await storage.freeBytesAsync((mpv.opts && mpv.opts.cacheDir) || '.');
+  diskFree = free;
+  if (token !== loadToken || !nowPlaying || nowPlaying.type !== 'live') return;
+  const what = timeshiftDisk.decide({ size: size(), free, atLive: !props.pause && liveBehind() === 0, inMemory: timeshiftInMemory });
+  if (what === 'keep') return;
+  log.i(`timeshift ${what === 'memory' ? 'goes on in memory' : 'starts over'} file=${Math.round(size() / 1048576)}MB free=${Math.round(free / 1048576)}MB`);
+  if (what === 'memory') {
+    // The picture and what was kept so far carry on; only what's new isn't written to the disk.
+    timeshiftInMemory = true;
+    for (const [k, v] of Object.entries(timeshiftDisk.limits(true))) await mpv.set(k, v).catch(() => {});
+    if (token === loadToken) emitEvent({ type: 'notice', message: "Your PC's disk is nearly full, so live TV can only be rewound a few minutes." });
+  } else {
+    start(currentUrl, currentUa, 0, true, true);
+  }
 }
 
 function emitEvent(ev) {
@@ -163,6 +179,7 @@ function watchdog() {
     scheduleRetry(nowPlaying);
   }
   if (catchUpItem()) watchCatchUp();
+  checkTimeshiftDisk();
 }
 
 function onEvent(ev) {
@@ -229,6 +246,7 @@ async function playChannel(ch, force = false) {
   }
   if (cur && cur.type === 'live' && cur.channel.id !== ch.id) previousChannel = cur.channel;
   viaRelay = recId != null;
+  timeshiftInMemory = diskFree < timeshiftDisk.KEEP_FREE;
   nowPlaying = { type: 'live', channel: ch };
   log.i(`tune channel=${ch.name} relay=${viaRelay}`);
   const url = recId != null ? await relay.urlFor(recId) : ch.url;
@@ -658,14 +676,13 @@ function start(url, ua, startPos, live, isRetry = false) {
       const timeshift = live && settings.timeshiftMinutes > 0;
       // Live with timeshift: keep reading while paused (up to the chosen minutes), on disk, and keep
       // what was watched to rewind into. Otherwise: the usual memory buffer.
-      await mpv.set('cache-on-disk', timeshift ? 'yes' : 'no');
-      await mpv.set('demuxer-max-bytes', timeshift ? '2048MiB' : '64MiB');
-      await mpv.set('demuxer-max-back-bytes', timeshift ? '2048MiB' : '48MiB');
+      const limits = timeshift ? timeshiftDisk.limits(timeshiftInMemory)
+        : { 'cache-on-disk': 'no', 'demuxer-max-bytes': '64MiB', 'demuxer-max-back-bytes': '48MiB' };
+      for (const [k, v] of Object.entries(limits)) await mpv.set(k, v);
       await mpv.set('cache-secs', timeshift ? settings.timeshiftMinutes * 60 : live ? 10 : 60);
       await mpv.set('pause', false);
       if (token !== loadToken) return;
       await mpv.command('loadfile', url, 'replace');
-      if (timeshift) setTimeout(() => sizeTimeshift(token), 20000);
     } catch (e) {
       log.i(`mpv load failed ${e.message}`);
     }

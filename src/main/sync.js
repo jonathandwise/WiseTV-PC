@@ -51,8 +51,11 @@ function syncPlaylist(id, withEpg, progress = () => {}) {
     try {
       await playlists.sync(id, (s) => { setStatus(s); progress(s); });
       log.i(`sync done playlist=${id}`);
-      if (withEpg) await importEpg(id, progress);
-      applyRules();
+      applyRules(); // recordings get the channels' new addresses even if the guide can't be loaded
+      if (withEpg) {
+        await importEpg(id, progress);
+        applyRules();
+      }
     } finally {
       setStatus(null);
     }

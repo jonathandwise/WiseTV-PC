@@ -21,7 +21,8 @@ Never delete or re-use a published version: apps compare version numbers, so a r
 - `src/main/` – main process. `main.js` (windows, tray, IPC), `api.js` (every call the UI makes), `db.js`
   (node:sqlite), `playlists.js`/`xtream.js`/`m3u.js`/`epg.js`/`sync.js` (playlist + guide import), `presets.js`
   (free playlists), `plex.js`, `recordings.js`/`recorder.js`/`hls.js`/`relay.js`/`connections.js` (recording and the
-  provider connection limit), `mpv.js`/`playback.js` (player), `updater.js` (GitHub update check), `backup.js` (makes and restores backups)
+  provider connection limit), `airings.js` (which guide entry an upcoming recording is for now; the same as Fire TV's
+  `Airings.kt`), `mpv.js`/`playback.js` (player), `timeshiftdisk.js` (keeps mpv's timeshift file from filling the disk), `updater.js` (GitHub update check), `backup.js` (makes and restores backups)
   and `backupfile.js` (the file format, the same as `BackupFile.kt` in the Fire TV and phone apps: keep them in step).
 - `src/renderer/` – interface (Preact, bundled by `build.js` to `dist/`). `guide.jsx`, `player.jsx`, `vod.jsx`,
   `recordings.jsx`, `search.jsx`, `settings.jsx`, `dialogs.jsx`, `backup.jsx`, `favorites.jsx`, `app.jsx` (shell), `store.js` (state/actions).
@@ -31,6 +32,10 @@ Never delete or re-use a published version: apps compare version numbers, so a r
   `scripts/fetch-vendor.sh` downloads Electron for Windows and mpv into `vendor/`.
 
 ## Testing (Linux)
+`npm test` runs `test/` (playlist and guide updates against a pretend provider, recordings, the timeshift file).
+To try a change on Windows without releasing it, push a branch named `test/...`: the "Test build" workflow runs the tests
+and keeps the installer with the run (Artifacts). Only `main` is released.
+
 `npm start` needs mpv on PATH (`apt-get install mpv`) and a display (Xvfb). Useful environment variables:
 `WISETV_USER_DATA` (separate profile), `WISETV_MPV_ARGS="--vo=x11 --ao=null"`, `WISETV_OVERLAY=shape`,
 `WISETV_PLEX_TV` (mock plex.tv), `WISETV_UPDATE_URL` (fake release JSON), `WISETV_PRESETS_JSON` (test presets),

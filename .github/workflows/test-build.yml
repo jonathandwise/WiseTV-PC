@@ -1,0 +1,45 @@
+name: Test build
+
+# For trying a change before it's released: a branch named test/... is tested and built like a release, but
+# the installer is only kept with the run (under Artifacts), so no installed copy is offered it.
+on:
+  push:
+    branches: ['test/**']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y nsis p7zip-full zip
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      - name: Download Electron for Windows and mpv
+        run: bash scripts/fetch-vendor.sh
+
+      - name: Build installer
+        run: node package-win.js
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WiseTV-Setup-test
+          path: build/WiseTV-Setup-*.exe
+          retention-days: 30
